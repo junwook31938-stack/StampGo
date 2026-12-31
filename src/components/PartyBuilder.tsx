@@ -1,8 +1,9 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
+  Clock,
+  Coins,
   Crown,
-  Heart,
   HelpCircle,
   Scale,
   Send,
@@ -16,7 +17,7 @@ import {
 import { CLASSES } from '../data/classes';
 import { TERRAINS } from '../data/terrains';
 import { WEAPONS, WEAPON_LIST } from '../data/weapons';
-import { evaluateReadinessSeal } from '../engine/readinessSeal';
+import { computeStaffBuffs, evaluateReadinessSeal } from '../engine/readinessSeal';
 import { useGameStore } from '../store/useGameStore';
 import type { Mercenary, ReadinessSealKind, RelationType } from '../types/game';
 import { CharacterAvatar } from './CharacterAvatar';
@@ -27,25 +28,25 @@ const RELATION_STYLE: Record<
 > = {
   lover: {
     badge: 'bg-rose-500 text-white',
-    ring: 'ring-4 ring-rose-400 border-rose-500 shadow-[0_0_24px_rgba(244,63,94,0.65)]',
+    ring: 'ring-4 ring-rose-400 border-rose-500 shadow-[0_0_22px_rgba(244,63,94,0.65)]',
     chip: 'border-[#160d07] bg-rose-500 text-white',
     icon: '♥',
   },
   best_friend: {
     badge: 'bg-emerald-500 text-white',
-    ring: 'ring-4 ring-emerald-400 border-emerald-500 shadow-[0_0_24px_rgba(16,185,129,0.6)]',
+    ring: 'ring-4 ring-emerald-400 border-emerald-500 shadow-[0_0_22px_rgba(16,185,129,0.6)]',
     chip: 'border-[#160d07] bg-emerald-600 text-white',
     icon: '★',
   },
   rival: {
     badge: 'bg-amber-400 text-[#1c1108]',
-    ring: 'ring-4 ring-amber-400 border-amber-500 shadow-[0_0_24px_rgba(245,158,11,0.65)]',
+    ring: 'ring-4 ring-amber-400 border-amber-500 shadow-[0_0_22px_rgba(245,158,11,0.65)]',
     chip: 'border-[#160d07] bg-amber-500 text-[#1c1108]',
     icon: '⚡',
   },
   nemesis: {
     badge: 'bg-red-600 text-white',
-    ring: 'ring-4 ring-red-500 border-red-600 shadow-[0_0_24px_rgba(220,38,38,0.65)]',
+    ring: 'ring-4 ring-red-500 border-red-600 shadow-[0_0_22px_rgba(220,38,38,0.65)]',
     chip: 'border-[#160d07] bg-red-600 text-white',
     icon: '⚔',
   },
@@ -82,10 +83,11 @@ const SEAL_VISUAL: Record<
 };
 
 /**
- * 시안 8 기반 3단 가로 레이아웃 (CONTRACTS):
- * - 좌측: 의뢰 방패/특수(?) 카드 선택 + 선택 의뢰 양피지 상세(지형·별·보상·왕복 턴)
- * - 중앙: 대형 양피지 보드 (상단 케미/COMBO/CLASH 칩 + 3x2 6인 초상화 그리드 + 하단 대기 용병 독)
- * - 우측: 중세식 대형 밀랍 봉인 인장(Wax Seal) + 천칭 바 + 미니 인장 3종 + DISPATCH
+ * CONTRACTS 편성 화면:
+ * - 좌측: 세로 리스트 형식 의뢰 목록
+ * - 중앙 상단: 선택된 의뢰 상세 정보 배너
+ * - 중앙 하단: 케미/COMBO/CLASH 칩 + 3x2 출격 슬롯 + 미편성 대기 로스터(편성된 용병 제외)
+ * - 마우스 호버 시에만 3단계 시각 위계 적용 (비호버 시 모든 카드 100% 선명·활성, 클릭/언마운트 시 잔상 즉시 해제)
  */
 export function PartyBuilder() {
   const {
@@ -94,6 +96,7 @@ export function PartyBuilder() {
     contracts,
     selectedContractId,
     partyIds,
+    staffSlots,
     selectContract,
     togglePartyMember,
     equipWeapon,
@@ -101,15 +104,15 @@ export function PartyBuilder() {
   } = useGameStore();
 
   const [hoveredMercId, setHoveredMercId] = useState<string | null>(null);
-  const [pinnedMercId, setPinnedMercId] = useState<string | null>(null);
   const [hoveredRelationId, setHoveredRelationId] = useState<string | null>(null);
-  const [pinnedRelationId, setPinnedRelationId] = useState<string | null>(null);
   const [editingWeaponMercId, setEditingWeaponMercId] = useState<string | null>(null);
 
   const contract = contracts.find((c) => c.id === selectedContractId) ?? contracts[0];
   const terrain = TERRAINS[contract.terrainId];
 
+  const staffBuffs = useMemo(() => computeStaffBuffs(staffSlots, roster), [staffSlots, roster]);
   const availableRoster = useMemo(() => roster.filter((m) => !m.expeditionId), [roster]);
+
   const partyMembers = useMemo(
     () =>
       partyIds
@@ -118,138 +121,233 @@ export function PartyBuilder() {
     [partyIds, availableRoster]
   );
 
-  const readiness = useMemo(
-    () => evaluateReadinessSeal(partyMembers, contract, relationships),
-    [partyMembers, contract, relationships]
+  // 대기 로스터에서는 현재 파티에 선택된 용병을 제외하여 중복 없이 깔끔하게 표시
+  const standbyBench = useMemo(
+    () => roster.filter((m) => !partyIds.includes(m.id)),
+    [roster, partyIds]
   );
 
-  const activeRelationId = hoveredRelationId ?? pinnedRelationId;
-  const activeMercId = hoveredMercId ?? pinnedMercId;
+  // 파티 편성이나 선택 의뢰가 변경될 때 호버 잔상 방지
+  useEffect(() => {
+    setHoveredMercId(null);
+    setHoveredRelationId(null);
+  }, [partyIds, contract.id]);
 
+  const readiness = useMemo(
+    () => evaluateReadinessSeal(partyMembers, contract, relationships, staffBuffs),
+    [partyMembers, contract, relationships, staffBuffs]
+  );
+
+  const hasAnyHover = Boolean(hoveredMercId || hoveredRelationId);
+
+  // 현재 실제 호버 중인 용병/케미 태그 기준 관계 동료 맵
   const highlightMap = useMemo(() => {
     const map = new Map<string, { type: RelationType; label: string; pct: number }>();
-    if (activeRelationId) {
-      const syn = readiness.activeSynergies.find((s) => s.relation.id === activeRelationId);
+    if (hoveredRelationId) {
+      const syn = readiness.activeSynergies.find((s) => s.relation.id === hoveredRelationId);
       if (syn) {
-        map.set(syn.memberA.id, { type: syn.relation.type, label: syn.relation.label, pct: syn.powerModifierPct });
-        map.set(syn.memberB.id, { type: syn.relation.type, label: syn.relation.label, pct: syn.powerModifierPct });
+        map.set(syn.memberA.id, {
+          type: syn.relation.type,
+          label: syn.relation.label,
+          pct: syn.powerModifierPct,
+        });
+        map.set(syn.memberB.id, {
+          type: syn.relation.type,
+          label: syn.relation.label,
+          pct: syn.powerModifierPct,
+        });
       }
       return map;
     }
-    if (activeMercId) {
+    if (hoveredMercId) {
       for (const rel of relationships) {
-        if (rel.sourceId === activeMercId || rel.targetId === activeMercId) {
-          const otherId = rel.sourceId === activeMercId ? rel.targetId : rel.sourceId;
-          const pct = rel.type === 'lover' ? 16 : rel.type === 'best_friend' ? 13 : rel.type === 'rival' ? 11 : -18;
+        if (rel.sourceId === hoveredMercId || rel.targetId === hoveredMercId) {
+          const otherId = rel.sourceId === hoveredMercId ? rel.targetId : rel.sourceId;
+          const pct =
+            rel.type === 'lover'
+              ? 16
+              : rel.type === 'best_friend'
+              ? 13
+              : rel.type === 'rival'
+              ? 11
+              : -18;
           map.set(otherId, { type: rel.type, label: rel.label, pct });
         }
       }
     }
     return map;
-  }, [activeMercId, activeRelationId, relationships, readiness.activeSynergies]);
+  }, [hoveredMercId, hoveredRelationId, relationships, readiness.activeSynergies]);
 
   const sealInfo = SEAL_VISUAL[readiness.seal];
   const SealIcon = sealInfo.icon;
 
+  // 3단계 시각 위계 (마우스 호버 중일 때만 적용, 비호버 시 모든 카드 100% 활성 상태)
+  const getCardTierState = (mercId: string) => {
+    if (!hasAnyHover) {
+      return {
+        isHoveredSelf: false,
+        isRelatedToHovered: false,
+        isUnrelatedDimmed: false,
+        relatedInfo: undefined,
+      };
+    }
+    const isHoveredSelf = hoveredMercId === mercId && !hoveredRelationId;
+    const relatedInfo = highlightMap.get(mercId);
+    const isRelatedToHovered = Boolean(relatedInfo) && !isHoveredSelf;
+    const isUnrelatedDimmed = !isHoveredSelf && !isRelatedToHovered;
+    return { isHoveredSelf, isRelatedToHovered, isUnrelatedDimmed, relatedInfo };
+  };
+
+  const handleToggleMerc = (mercId: string) => {
+    // 클릭으로 카드가 이동/언마운트될 때 onMouseLeave 미호출로 인한 호버 잔상 원천 차단
+    setHoveredMercId(null);
+    setHoveredRelationId(null);
+    togglePartyMember(mercId);
+  };
+
+  const actualTravelTurns = Math.max(1, contract.travelTurns - staffBuffs.travelTurnReduction);
+
   return (
     <div className="mx-auto grid max-w-7xl grid-cols-1 gap-4 lg:grid-cols-12">
-      {/* 좌측 3컬럼: 의뢰 방패 선택 + 선택 의뢰 양피지 카드 */}
-      <aside className="flex flex-col gap-3 lg:col-span-3">
-        {/* 상단 의뢰 선택 방패 2x2 */}
-        <div className="wood-frame grid grid-cols-2 gap-2 rounded-2xl p-2.5">
+      {/* 좌측 3컬럼: 세로 1열 의뢰 목록 리스트 */}
+      <aside className="wood-frame flex flex-col gap-2.5 rounded-2xl p-3 lg:col-span-3">
+        <div className="flex items-center justify-between px-1">
+          <h2 className="flex items-center gap-1.5 text-xs font-black tracking-wider text-amber-200">
+            <Crown className="h-4 w-4 text-amber-400" />
+            의뢰 게시판 ({contracts.length})
+          </h2>
+          <span className="text-[10px] text-stone-400">선택해 상세 확인</span>
+        </div>
+
+        <div className="flex flex-col gap-2 overflow-y-auto pr-0.5">
           {contracts.map((c) => {
             const active = c.id === contract.id;
+            const cTerrain = TERRAINS[c.terrainId];
+            const cTravel = Math.max(1, c.travelTurns - staffBuffs.travelTurnReduction);
+
             return (
               <button
                 key={c.id}
                 type="button"
                 onClick={() => selectContract(c.id)}
-                className={`flex min-h-[70px] flex-col items-center justify-center rounded-xl border-[2.5px] p-2 text-center transition ${
+                className={`flex w-full flex-col gap-1.5 rounded-xl border-[2.5px] p-3 text-left transition ${
                   c.isBlind
                     ? active
-                      ? 'border-purple-300 bg-gradient-to-b from-purple-700 to-indigo-950 text-purple-100 shadow-[0_0_16px_rgba(168,85,247,0.65)]'
-                      : 'border-[#160d07] bg-purple-950/80 text-purple-200 hover:brightness-110'
+                      ? 'border-purple-300 bg-gradient-to-r from-purple-800 to-indigo-950 text-purple-100 shadow-[0_0_16px_rgba(168,85,247,0.55)]'
+                      : 'border-[#160d07] bg-purple-950/75 text-purple-200 hover:brightness-110'
                     : active
-                    ? 'border-amber-300 bg-gradient-to-b from-[#f6e8c8] to-[#dec089] text-[#23150b] shadow-[0_0_12px_rgba(245,180,50,0.45)]'
-                    : 'border-[#160d07] bg-[#2a1d14] text-stone-300 hover:bg-[#3a281c]'
+                    ? 'border-amber-400 bg-gradient-to-b from-[#f7ebd0] to-[#e4cb99] text-[#23150b] shadow-[0_0_14px_rgba(245,180,50,0.45)]'
+                    : 'border-[#160d07] bg-[#2a1d14] text-stone-200 hover:bg-[#38271b]'
                 }`}
               >
-                <div className="flex items-center gap-1">
-                  {c.isBlind ? <HelpCircle className="h-5 w-5" /> : <Crown className="h-4 w-4 text-amber-500" />}
+                <div className="flex items-center justify-between gap-1.5">
+                  <span
+                    className={`rounded border px-1.5 py-0.5 text-[10px] font-black ${cTerrain.badgeColor}`}
+                  >
+                    {cTerrain.name}
+                  </span>
+                  <div className="flex items-center gap-0.5">
+                    {c.isBlind ? (
+                      <span className="inline-flex items-center gap-0.5 rounded bg-purple-900 px-1.5 py-0.5 text-[10px] font-black text-purple-100">
+                        <HelpCircle className="h-3 w-3" /> ? 특수
+                      </span>
+                    ) : (
+                      Array.from({ length: c.difficulty }).map((_, i) => (
+                        <Star
+                          key={i}
+                          className="h-3 w-3 fill-amber-400 text-[#160d07]"
+                        />
+                      ))
+                    )}
+                  </div>
                 </div>
-                <span className="mt-1 line-clamp-1 text-[11px] font-black">{c.title}</span>
-                <span className="text-[10px] opacity-80">왕복 {c.travelTurns + c.returnTurns}T</span>
+
+                <div className="text-xs font-black leading-snug">{c.title}</div>
+
+                <div className="flex items-center justify-between text-[11px] font-bold opacity-85">
+                  <span>
+                    적 {c.enemyCount}마리 · 왕복 {cTravel + c.returnTurns}T
+                  </span>
+                  <span className={active && !c.isBlind ? 'text-amber-900' : 'text-amber-300'}>
+                    +{c.rewardGold}G
+                  </span>
+                </div>
               </button>
             );
           })}
         </div>
+      </aside>
 
-        {/* 하단 선택 의뢰 양피지 카드 */}
-        <div className="wood-frame flex-1 rounded-2xl p-2.5">
-          <div className="parchment-board flex h-full flex-col items-center justify-between rounded-xl p-4 text-center">
-            <div className="w-full space-y-2">
-              {/* 지형 미니 디오라마 뱃지 */}
-              <div
-                className="mx-auto flex h-24 w-full flex-col items-center justify-center rounded-xl border-2 border-[#160d07] shadow-inner"
-                style={{
-                  background: `radial-gradient(circle at 50% 40%, #${terrain.floorAccentColor.toString(16).padStart(6, '0')}, #${terrain.floorBaseColor.toString(16).padStart(6, '0')})`,
-                }}
-              >
-                <span className="rounded-full border-2 border-[#160d07] bg-[#f5e7c9] px-3 py-0.5 text-xs font-black text-[#24160b]">
+      {/* 중앙 6컬럼: 상단(선택 의뢰 상세 배너) + 하단(케미/COMBO 칩 + 3x2 출격 슬롯 + 미편성 대기 로스터) */}
+      <section
+        onMouseLeave={() => {
+          setHoveredMercId(null);
+          setHoveredRelationId(null);
+        }}
+        className="wood-frame flex flex-col gap-3 rounded-2xl p-2.5 lg:col-span-6"
+      >
+        {/* 중앙 상단: 선택된 의뢰 상세 정보 배너 */}
+        <div className="parchment-board rounded-xl p-3.5">
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div className="min-w-0 flex-1 space-y-1">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span
+                  className={`rounded border px-2 py-0.5 text-[10px] font-black ${terrain.badgeColor}`}
+                >
                   {terrain.name}
                 </span>
-                <span className="mt-1 text-[11px] font-bold text-amber-100 drop-shadow">
-                  {terrain.subtitle}
+                <span className="inline-flex items-center gap-1 rounded bg-[#2a1c12] px-2 py-0.5 text-[10px] font-black text-amber-200">
+                  <Clock className="h-3 w-3" /> 편도 {actualTravelTurns}T · 복귀 {contract.returnTurns}T
                 </span>
+                <span className="inline-flex items-center gap-0.5 text-amber-600">
+                  {Array.from({ length: 5 }).map((_, i) => (
+                    <Star
+                      key={i}
+                      className={`h-3.5 w-3.5 ${
+                        i < contract.difficulty ? 'fill-amber-400 text-[#160d07]' : 'text-stone-400'
+                      }`}
+                    />
+                  ))}
+                </span>
+                {contract.isBlind && (
+                  <span className="rounded bg-purple-800 px-2 py-0.5 text-[10px] font-black text-purple-100">
+                    ? 승률 블라인드
+                  </span>
+                )}
               </div>
 
-              <h2 className="text-sm font-black leading-snug">{contract.title}</h2>
-              <p className="text-[11px] leading-relaxed text-stone-700">{contract.description}</p>
-
-              {/* 별 난이도 */}
-              <div className="flex justify-center gap-0.5 text-amber-600">
-                {Array.from({ length: 5 }).map((_, i) => (
-                  <Star
-                    key={i}
-                    className={`h-4 w-4 ${i < contract.difficulty ? 'fill-amber-400 text-[#160d07]' : 'text-stone-400'}`}
-                  />
-                ))}
-              </div>
+              <h1 className="text-base font-black text-[#22140a]">{contract.title}</h1>
+              <p className="text-xs leading-relaxed text-stone-700">{contract.description}</p>
             </div>
 
-            <div className="mt-3 w-full space-y-2 border-t border-amber-900/20 pt-2.5">
-              <div className="flex justify-between text-xs font-black">
-                <span>적 {contract.enemyCount}마리</span>
-                <span className="text-amber-800">+{contract.rewardGold}G</span>
+            <div className="flex shrink-0 flex-col items-end justify-between rounded-xl border-2 border-[#bfa170] bg-[#f7ecd5] px-3 py-2 text-right">
+              <div className="text-[10px] font-bold text-stone-600">{contract.factionName}</div>
+              <div className="mt-0.5 flex items-center gap-1 font-mono text-sm font-black text-amber-900">
+                <Coins className="h-4 w-4 text-amber-600" />+{contract.rewardGold}G
               </div>
-              <div className="mx-auto inline-flex items-center gap-1.5 rounded-full border-2 border-[#160d07] bg-[#dcc497] px-4 py-1 font-mono text-xs font-black">
-                <span>편도 {contract.travelTurns}T · 왕복 {contract.travelTurns + contract.returnTurns}T</span>
+              <div className="text-[10px] font-bold text-stone-700">
+                적 {contract.enemyCount}마리 · 명성 +{contract.rewardRenown}
               </div>
             </div>
           </div>
         </div>
-      </aside>
 
-      {/* 중앙 6컬럼: 대형 양피지 보드 (케미/COMBO/CLASH 칩 + 3x2 6인 초상화 그리드 + 대기 독) */}
-      <section className="wood-frame rounded-2xl p-2.5 lg:col-span-6">
-        <div className="parchment-board flex h-full flex-col justify-between gap-3 rounded-xl p-4">
-          {/* 상단: 케미 칩 + COMBO/CLASH 칩 (호버 & 탭 토글 병행) */}
+        {/* 중앙 본체: 케미/COMBO 칩 + 3x2 출격 파티 슬롯 + 미편성 대기 로스터 */}
+        <div className="parchment-board flex flex-1 flex-col justify-between gap-3 rounded-xl p-4">
+          {/* 케미 칩 + COMBO/CLASH 칩 */}
           <div className="flex flex-wrap items-center justify-center gap-1.5">
             {readiness.activeSynergies.map((syn) => {
               const st = RELATION_STYLE[syn.relation.type];
-              const pinned = pinnedRelationId === syn.relation.id;
               return (
                 <button
                   key={syn.relation.id}
                   type="button"
-                  onMouseEnter={() => setHoveredRelationId(syn.relation.id)}
+                  onMouseEnter={() => {
+                    setHoveredMercId(null);
+                    setHoveredRelationId(syn.relation.id);
+                  }}
                   onMouseLeave={() => setHoveredRelationId(null)}
-                  onClick={() =>
-                    setPinnedRelationId((prev) => (prev === syn.relation.id ? null : syn.relation.id))
-                  }
-                  className={`flex min-h-[36px] items-center gap-1.5 rounded-lg border-2 px-3 py-1 text-xs font-black shadow-sm transition ${
-                    st.chip
-                  } ${pinned ? 'scale-105 ring-2 ring-[#160d07]' : ''}`}
+                  className={`flex min-h-[34px] items-center gap-1.5 rounded-lg border-2 px-3 py-1 text-xs font-black shadow-sm transition hover:scale-105 ${st.chip}`}
                 >
                   <span>{st.icon}</span>
                   <span>
@@ -263,83 +361,93 @@ export function PartyBuilder() {
               <span
                 key={rx.id}
                 title={rx.description}
-                className={`inline-flex min-h-[34px] items-center gap-1 rounded-lg border-2 border-[#160d07] px-2.5 py-1 text-[11px] font-black shadow-sm ${
-                  rx.kind === 'combo'
-                    ? 'bg-sky-600 text-white'
-                    : 'bg-orange-600 text-white'
+                className={`inline-flex min-h-[32px] items-center gap-1 rounded-lg border-2 border-[#160d07] px-2.5 py-1 text-[11px] font-black shadow-sm ${
+                  rx.kind === 'combo' ? 'bg-sky-600 text-white' : 'bg-orange-600 text-white'
                 }`}
               >
-                {rx.kind === 'combo' ? <Zap className="h-3.5 w-3.5" /> : <AlertTriangle className="h-3.5 w-3.5" />}
+                {rx.kind === 'combo' ? (
+                  <Zap className="h-3.5 w-3.5" />
+                ) : (
+                  <AlertTriangle className="h-3.5 w-3.5" />
+                )}
                 {rx.kind === 'combo' ? 'COMBO' : 'CLASH'} {rx.name}
               </span>
             ))}
 
             {readiness.activeSynergies.length === 0 && readiness.reactionMatches.length === 0 && (
               <span className="text-xs font-bold text-stone-600">
-                아래 대기 용병을 탭해 6인 원정대를 편성하세요 (케미 & COMBO/CLASH 자동 계산)
+                아래 대기 로스터에서 용병을 클릭해 6인 원정대를 편성하세요 (호버 시 관계 표시)
               </span>
             )}
           </div>
 
-          {/* 중앙: 3x2 6인 대형 카툰 초상화 슬롯 */}
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+          {/* 3x2 6인 출격 파티 슬롯 */}
+          <div className="grid grid-cols-2 gap-3 pt-1.5 sm:grid-cols-3">
             {Array.from({ length: 6 }).map((_, idx) => {
               const merc = partyMembers[idx];
               if (!merc) {
                 return (
                   <div
                     key={`slot_${idx}`}
-                    className="flex h-36 flex-col items-center justify-center rounded-xl border-2 border-dashed border-[#8a6d45] bg-[#e4d2ad]/50 text-xs font-bold text-[#7d623e]"
+                    className={`flex h-36 flex-col items-center justify-center rounded-xl border-2 border-dashed border-[#8a6d45] bg-[#e4d2ad]/50 text-xs font-bold text-[#7d623e] transition-all duration-150 ${
+                      hasAnyHover ? 'opacity-45' : 'opacity-100'
+                    }`}
                   >
                     <span className="text-2xl opacity-50">+</span>
-                    <span>슬롯 {idx + 1}</span>
+                    <span>출격 슬롯 {idx + 1}</span>
                   </div>
                 );
               }
 
               const cls = CLASSES[merc.classId];
               const weapon = WEAPONS[merc.weaponId] ?? WEAPONS[cls.defaultWeaponId];
-              const hl = highlightMap.get(merc.id);
+              const { isHoveredSelf, isRelatedToHovered, isUnrelatedDimmed, relatedInfo } =
+                getCardTierState(merc.id);
               const hpPct = Math.max(15, 100 - merc.injury);
               const staminaPct = Math.max(5, 100 - merc.fatigue);
+
+              const tierClasses = isHoveredSelf
+                ? 'z-20 -translate-y-[5px] scale-[1.04] border-[#160d07] ring-2 ring-white shadow-[0_0_0_4px_rgba(251,191,36,0.9),0_8px_16px_rgba(0,0,0,0.45)]'
+                : isRelatedToHovered && relatedInfo
+                ? `z-10 opacity-100 ${RELATION_STYLE[relatedInfo.type].ring}`
+                : isUnrelatedDimmed
+                ? 'opacity-45 brightness-[0.6] saturate-[0.75] border-[#160d07]'
+                : 'opacity-100 border-[#160d07] hover:border-amber-600';
 
               return (
                 <div
                   key={merc.id}
-                  onMouseEnter={() => setHoveredMercId(merc.id)}
+                  onMouseEnter={() => {
+                    setHoveredRelationId(null);
+                    setHoveredMercId(merc.id);
+                  }}
                   onMouseLeave={() => setHoveredMercId(null)}
-                  className={`relative flex flex-col items-center rounded-xl border-[2.5px] bg-[#efe0bf] p-2.5 transition ${
-                    hl ? RELATION_STYLE[hl.type].ring : 'border-[#160d07]'
-                  }`}
+                  className={`relative flex flex-col items-center rounded-xl border-[2.5px] bg-[#efe0bf] p-2.5 transition-all duration-150 ${tierClasses}`}
                 >
-                  {/* 좌상단 관계 코너 뱃지 (호버/탭 하이라이트 시) */}
-                  {hl && (
+                  {/* 1단계 — 호버된 본인 카드 상단 황금 역삼각형 포인터(▼) */}
+                  {isHoveredSelf && (
+                    <div className="pointer-events-none absolute -top-4 left-1/2 z-30 -translate-x-1/2">
+                      <span className="inline-flex items-center justify-center rounded-full border-2 border-[#160d07] bg-amber-400 px-2 py-0.5 text-[11px] font-black leading-none text-[#160d07] shadow-md">
+                        ▼
+                      </span>
+                    </div>
+                  )}
+
+                  {/* 2단계 — 관계 동료 좌상단 관계 뱃지 */}
+                  {isRelatedToHovered && relatedInfo && (
                     <span
-                      className={`absolute -left-2 -top-2 z-10 flex h-7 w-7 items-center justify-center rounded-lg border-2 border-[#160d07] text-xs font-black shadow ${RELATION_STYLE[hl.type].badge}`}
-                      title={`${hl.label} (${hl.pct > 0 ? `+${hl.pct}%` : `${hl.pct}%`})`}
+                      className={`absolute -left-2 -top-2 z-20 flex h-7 w-7 items-center justify-center rounded-lg border-2 border-[#160d07] text-xs font-black shadow ${RELATION_STYLE[relatedInfo.type].badge}`}
+                      title={`${relatedInfo.label} (${relatedInfo.pct > 0 ? `+${relatedInfo.pct}%` : `${relatedInfo.pct}%`})`}
                     >
-                      {RELATION_STYLE[hl.type].icon}
+                      {RELATION_STYLE[relatedInfo.type].icon}
                     </span>
                   )}
 
-                  {/* 우상단 모바일 관계 고정 / 해제 버튼 */}
                   <button
                     type="button"
-                    onClick={() => setPinnedMercId((p) => (p === merc.id ? null : merc.id))}
-                    className={`absolute right-1.5 top-1.5 z-10 flex h-6 w-6 items-center justify-center rounded-md border border-[#160d07] text-[10px] ${
-                      pinnedMercId === merc.id ? 'bg-rose-500 text-white' : 'bg-[#d8be8f] text-[#2a1a0e]'
-                    }`}
-                    title="관계 하이라이트 고정(탭)"
-                  >
-                    <Heart className="h-3 w-3" />
-                  </button>
-
-                  {/* 초상화 클릭 시 편성 해제 */}
-                  <button
-                    type="button"
-                    onClick={() => togglePartyMember(merc.id)}
+                    onClick={() => handleToggleMerc(merc.id)}
                     className="flex flex-col items-center"
-                    title="클릭하여 파티에서 제외"
+                    title="클릭하여 출격 파티에서 제외"
                   >
                     <CharacterAvatar
                       raceId={merc.raceId}
@@ -347,14 +455,13 @@ export function PartyBuilder() {
                       name={merc.name}
                       size="md"
                     />
-                    <div className="mt-1.5 text-xs font-black text-[#23150b]">
+                    <div className="mt-1 text-xs font-black text-[#23150b]">
                       {merc.name}{' '}
                       <span className="text-[10px] font-bold text-stone-600">Lv.{merc.level}</span>
                     </div>
                   </button>
 
-                  {/* 체력 / 컨디션 2단 미니 바 (시안 8 스타일) */}
-                  <div className="mt-1.5 w-full space-y-1">
+                  <div className="mt-1 w-full space-y-1">
                     <div className="h-1.5 w-full overflow-hidden rounded-full border border-[#160d07] bg-stone-800">
                       <div className="h-full bg-emerald-500" style={{ width: `${hpPct}%` }} />
                     </div>
@@ -363,15 +470,15 @@ export function PartyBuilder() {
                     </div>
                   </div>
 
-                  {/* 장착 무기 빠른 변경 토글 */}
                   <button
                     type="button"
                     onClick={() =>
                       setEditingWeaponMercId((cur) => (cur === merc.id ? null : merc.id))
                     }
+                    title={`${weapon.name} — 스킬: ${weapon.weaponSkill.name} (${weapon.weaponSkill.cooldown}s · ${weapon.weaponSkill.statusTagLabel})`}
                     className="mt-1.5 w-full truncate rounded border border-[#8c6b3d] bg-[#e2cda3] px-1.5 py-0.5 text-[10px] font-bold text-[#3a2513] hover:bg-[#d8be8a]"
                   >
-                    {weapon.name}
+                    ✦ {weapon.weaponSkill.name}
                   </button>
                   {editingWeaponMercId === merc.id && (
                     <select
@@ -384,7 +491,7 @@ export function PartyBuilder() {
                     >
                       {WEAPON_LIST.map((w) => (
                         <option key={w.id} value={w.id}>
-                          {w.name}
+                          {w.name} [{w.weaponSkill.name}]
                         </option>
                       ))}
                     </select>
@@ -394,61 +501,96 @@ export function PartyBuilder() {
             })}
           </div>
 
-          {/* 하단: 대기 용병 퀵 선택 독 (시안 8 하단 초상화 스트립) */}
-          <div className="border-t-2 border-[#b79867] pt-2.5">
-            <div className="mb-1.5 flex items-center justify-between text-[11px] font-black text-[#4d351d]">
-              <span>대기 로스터 (클릭하여 편성/해제)</span>
+          {/* 하단: 미편성 대기 로스터 (파티에 선택된 용병은 목록에서 제외!) */}
+          <div className="border-t-2 border-[#b79867] pt-3">
+            <div className="mb-2 flex items-center justify-between text-[11px] font-black text-[#4d351d]">
+              <span>대기 로스터 (클릭하여 출격 파티에 편성)</span>
               <span>
-                편성 {partyMembers.length}/6 · 대기 {availableRoster.length}명
+                편성 {partyMembers.length}/6 · 미편성 {standbyBench.filter((m) => !m.expeditionId).length}명
               </span>
             </div>
-            <div className="flex flex-wrap justify-center gap-2">
-              {roster.map((m) => {
-                const onExp = Boolean(m.expeditionId);
-                const inParty = partyIds.includes(m.id) && !onExp;
-                return (
-                  <button
-                    key={m.id}
-                    type="button"
-                    disabled={onExp}
-                    onClick={() => togglePartyMember(m.id)}
-                    className={`relative flex flex-col items-center rounded-lg border-2 p-1 transition ${
-                      onExp
-                        ? 'border-stone-500 opacity-35'
-                        : inParty
-                        ? 'border-amber-600 bg-amber-300/60 ring-2 ring-amber-500'
-                        : 'border-[#160d07] bg-[#dcc598] hover:brightness-105'
-                    }`}
-                  >
-                    <CharacterAvatar
-                      raceId={m.raceId}
-                      classId={m.classId}
-                      name={m.name}
-                      size="xs"
-                    />
-                    <span className="mt-0.5 text-[10px] font-black text-[#23150b]">{m.name}</span>
-                    {onExp && (
-                      <span className="absolute inset-0 flex items-center justify-center rounded-lg bg-black/60 text-[9px] font-black text-amber-200">
-                        원정중
-                      </span>
-                    )}
-                  </button>
-                );
-              })}
-            </div>
+
+            {standbyBench.length === 0 ? (
+              <div className="rounded-lg border border-dashed border-[#a98a5b] py-3 text-center text-xs font-bold text-stone-600">
+                대기 중인 용병이 모두 출격 파티에 편성되었습니다.
+              </div>
+            ) : (
+              <div className="flex flex-wrap justify-center gap-2 pt-1">
+                {standbyBench.map((m) => {
+                  const onExp = Boolean(m.expeditionId);
+                  const { isHoveredSelf, isRelatedToHovered, isUnrelatedDimmed, relatedInfo } =
+                    getCardTierState(m.id);
+
+                  const dockTierClass = onExp
+                    ? 'cursor-not-allowed border-stone-500 bg-[#d4c3a3] opacity-45'
+                    : isHoveredSelf
+                    ? 'z-20 -translate-y-[5px] scale-[1.04] border-[#160d07] bg-[#fff3d4] ring-2 ring-white shadow-[0_0_0_4px_rgba(251,191,36,0.9),0_8px_16px_rgba(0,0,0,0.45)]'
+                    : isRelatedToHovered && relatedInfo
+                    ? `z-10 opacity-100 bg-[#f5e3be] ${RELATION_STYLE[relatedInfo.type].ring}`
+                    : isUnrelatedDimmed
+                    ? 'opacity-45 brightness-[0.6] saturate-[0.75] border-[#160d07] bg-[#e9d8b4]'
+                    : 'opacity-100 border-[#160d07] bg-[#f4e5c4] hover:border-amber-600 hover:bg-[#fff2d6]';
+
+                  return (
+                    <button
+                      key={m.id}
+                      type="button"
+                      disabled={onExp}
+                      onMouseEnter={() => {
+                        if (onExp) return;
+                        setHoveredRelationId(null);
+                        setHoveredMercId(m.id);
+                      }}
+                      onMouseLeave={() => setHoveredMercId(null)}
+                      onClick={() => handleToggleMerc(m.id)}
+                      className={`relative flex min-w-[66px] cursor-pointer flex-col items-center rounded-xl border-2 p-1.5 shadow-sm transition-all duration-150 ${dockTierClass}`}
+                    >
+                      {isHoveredSelf && (
+                        <span className="pointer-events-none absolute -top-3.5 left-1/2 z-30 -translate-x-1/2 rounded-full border border-[#160d07] bg-amber-400 px-1.5 py-0.5 text-[9px] font-black leading-none text-[#160d07] shadow">
+                          ▼
+                        </span>
+                      )}
+                      {isRelatedToHovered && relatedInfo && (
+                        <span
+                          className={`absolute -left-1.5 -top-1.5 z-20 flex h-5 w-5 items-center justify-center rounded-full border border-[#160d07] text-[9px] font-black ${RELATION_STYLE[relatedInfo.type].badge}`}
+                        >
+                          {RELATION_STYLE[relatedInfo.type].icon}
+                        </span>
+                      )}
+                      <CharacterAvatar
+                        raceId={m.raceId}
+                        classId={m.classId}
+                        name={m.name}
+                        size="xs"
+                      />
+                      <span className="mt-1 text-[10px] font-black text-[#23150b]">{m.name}</span>
+                      {m.staffRole && !onExp && (
+                        <span className="rounded bg-emerald-800 px-1 text-[8px] font-black text-white">
+                          스태프
+                        </span>
+                      )}
+                      {onExp && (
+                        <span className="absolute inset-0 flex items-center justify-center rounded-xl bg-black/60 text-[9px] font-black text-amber-200">
+                          원정중
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
           </div>
         </div>
       </section>
 
-      {/* 우측 3컬럼: 대형 밀랍 봉인 인장(Wax Seal) + 천칭 바 + 미니 인장 3종 + DISPATCH */}
-      <aside className="flex flex-col gap-3 lg:col-span-3">
+      {/* 우측 3컬럼: 대형 밀랍 봉인 인장 + 천칭 바 + 미니 인장 3종 + DISPATCH */}
+      <aside className="flex flex-col gap-3 pb-16 lg:col-span-3">
         <div className="wood-frame flex-1 rounded-2xl p-2.5">
           <div className="parchment-board flex h-full flex-col items-center justify-between rounded-xl p-4 text-center">
             <div className="text-xs font-black tracking-widest text-[#6b4d2a]">
               WAX READINESS SEAL
             </div>
 
-            {/* 대형 밀랍 봉인 인장 */}
             <div className="my-2 flex flex-col items-center">
               <div
                 className={`relative flex h-32 w-32 flex-col items-center justify-center rounded-full border-[5px] ${sealInfo.ring} bg-gradient-to-br ${sealInfo.bg} shadow-[0_8px_22px_rgba(0,0,0,0.55),inset_0_3px_6px_rgba(255,255,255,0.35)]`}
@@ -461,9 +603,13 @@ export function PartyBuilder() {
 
               <h3 className={`mt-2.5 text-base font-black ${sealInfo.text}`}>{readiness.sealTitle}</h3>
               <p className="text-[11px] font-bold text-stone-700">{readiness.sealSubtitle}</p>
+              {readiness.blindHint && (
+                <p className="mt-1 rounded-lg bg-purple-950/15 px-2 py-1 text-[10px] font-bold text-purple-900">
+                  {readiness.blindHint}
+                </p>
+              )}
             </div>
 
-            {/* 천칭 기울기 바 */}
             <div className="w-full space-y-1">
               <div className="flex justify-between text-[10px] font-black text-stone-600">
                 <span>위험</span>
@@ -487,7 +633,6 @@ export function PartyBuilder() {
               </div>
             </div>
 
-            {/* 미니 인장 3종 */}
             <div className="mt-2 grid w-full grid-cols-3 gap-1.5 text-[10px] font-black">
               <div className="rounded-lg border-2 border-[#160d07] bg-[#e2cda2] py-1.5">
                 <div className="text-stone-600">지형</div>
@@ -509,7 +654,6 @@ export function PartyBuilder() {
               </div>
             </div>
 
-            {/* 전력 비교 */}
             <div className="mt-2 flex items-center gap-1.5 text-[11px] font-bold text-stone-700">
               <Swords className="h-3.5 w-3.5 text-amber-800" />
               <span>
@@ -519,7 +663,6 @@ export function PartyBuilder() {
           </div>
         </div>
 
-        {/* DISPATCH 버튼 */}
         <button
           type="button"
           onClick={dispatchExpedition}
@@ -527,7 +670,7 @@ export function PartyBuilder() {
           className="brass-btn flex min-h-[56px] w-full items-center justify-center gap-2 rounded-2xl text-base font-black tracking-wider disabled:opacity-40"
         >
           <Send className="h-5 w-5" />
-          <span>DISPATCH ({contract.travelTurns}T)</span>
+          <span>DISPATCH ({actualTravelTurns}T)</span>
         </button>
 
         {readiness.warnings.length > 0 && (

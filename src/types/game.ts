@@ -2,7 +2,26 @@ export type RaceId = 'human' | 'elf' | 'dwarf' | 'orc' | 'beastkin' | 'tiefling'
 export type ClassId = 'warrior' | 'rogue' | 'archer' | 'mage' | 'barbarian';
 export type TerrainId = 'forest' | 'mountain' | 'swamp' | 'night' | 'rampart';
 export type RelationType = 'lover' | 'best_friend' | 'rival' | 'nemesis';
-export type WeaponStyle = 'sword' | 'dagger' | 'bow' | 'staff' | 'greataxe';
+export type WeaponStyle =
+  | 'sword'
+  | 'hammer'
+  | 'greataxe'
+  | 'dagger'
+  | 'scythe'
+  | 'bow'
+  | 'crossbow'
+  | 'fire_staff'
+  | 'frost_staff'
+  | 'holy_staff';
+
+export type WeaponSkillMotion =
+  | 'whirlwind_slash'
+  | 'earthshatter_leap'
+  | 'shadow_ambush'
+  | 'fan_volley'
+  | 'flame_storm'
+  | 'frost_wave'
+  | 'holy_ring';
 
 export type StatusTag =
   | 'wet'
@@ -18,19 +37,55 @@ export type StatusTag =
   | 'holy'
   | 'curse';
 
-export type PersonalityTrait =
-  | 'hot_blooded'
+export type CombatTemperament =
+  | 'aggressive'
+  | 'cautious'
+  | 'berserker'
+  | 'cowardly'
+  | 'stoic_mind';
+
+export type LoungeHabit =
   | 'drunkard'
-  | 'stoic'
+  | 'train_maniac'
+  | 'chatterbox'
+  | 'loner'
+  | 'gambler';
+
+export type QuirkId =
+  | 'altitude_sickness'
+  | 'swamp_immune'
+  | 'nocturnal'
+  | 'heirloom_refusal'
   | 'greedy'
-  | 'protective'
-  | 'loner';
+  | 'giant_slayer';
+
+export interface MercenaryPersonality {
+  combatTemperament: CombatTemperament;
+  loungeHabit: LoungeHabit;
+  quirks: QuirkId[]; // 1~2개 (총 3~4슬롯)
+}
+
+/** 8대 스탯 (전투 4종 + 운영·유틸 4종) */
+export interface MercenaryStats {
+  // 전투 4종
+  str: number; // 힘: 근접 피해 / 넉백
+  agi: number; // 민첩: 공속 / 회피 / 이속
+  int: number; // 지능: 마법·무기 스킬 위력 / 쿨감
+  vit: number; // 체력: 최대 HP / 방어 / 피로 저항
+  // 운영·유틸 4종
+  per: number; // 통찰: 명중 / 치명타 / 대공 / 스카우트 '?' 해독
+  wil: number; // 의지: 상태이상·멘탈 저항 / 빈사 생존
+  cha: number; // 사교: 케미 상승률 / 상담가 중재
+  tec: number; // 기량: 무기 스킬·콤보 반응 효율 / 수석 교관 성장 보정
+}
 
 export type FacilitySlot = 'idle' | 'training' | 'clinic' | 'lounge';
 
-export type MainTab = 'map' | 'contracts' | 'guild' | 'roster';
+export type StaffRole = 'instructor' | 'healer' | 'blacksmith' | 'scout' | 'counselor';
 
-export type StaffRoleId = 'instructor' | 'healer' | 'quartermaster' | 'bartender' | 'scout_master';
+export type FacilityTarget = 'IDLE' | 'TRAINING' | 'CLINIC' | 'LOUNGE' | StaffRole;
+
+export type MainTab = 'map' | 'contracts' | 'guild' | 'roster';
 
 export type ReadinessSealKind = 'favored' | 'contested' | 'perilous' | 'blind';
 
@@ -41,6 +96,11 @@ export interface BaseStats {
   spd: number;
   range: number;
   critRate: number;
+  evasion: number;
+  skillPowerMult: number;
+  skillCooldownMult: number;
+  comboEfficiency: number;
+  lastStandChance: number;
 }
 
 export interface RaceData {
@@ -48,7 +108,7 @@ export interface RaceData {
   name: string;
   title: string;
   description: string;
-  statMod: Partial<BaseStats>;
+  statMod: Partial<Pick<BaseStats, 'hp' | 'atk' | 'def' | 'spd' | 'range' | 'critRate'>>;
   favoredTerrains: TerrainId[];
   weakTerrains: TerrainId[];
   bodyColor: number;
@@ -64,7 +124,7 @@ export interface ClassData {
   name: string;
   role: string;
   description: string;
-  baseStats: BaseStats;
+  baseStats: Pick<BaseStats, 'hp' | 'atk' | 'def' | 'spd' | 'range' | 'critRate'>;
   attackInterval: number;
   cleaveRadius: number;
   knockbackPower: number;
@@ -88,15 +148,31 @@ export interface TerrainData {
   favoredClasses: ClassId[];
   weakClasses: ClassId[];
   ambientTag?: StatusTag;
-  mapX: number; // % (0~100)
-  mapY: number; // % (0~100)
+  mapX: number;
+  mapY: number;
   badgeColor: string;
+}
+
+export interface WeaponSkillDef {
+  id: string;
+  name: string;
+  motion: WeaponSkillMotion;
+  cooldown: number; // 초 단위 기본 쿨타임
+  damageMult: number;
+  radius: number;
+  knockbackMult: number;
+  statusTag: StatusTag;
+  statusTagLabel: string;
+  vfxColor: number;
+  calloutColor: string;
+  description: string;
 }
 
 export interface WeaponData {
   id: string;
   name: string;
   style: WeaponStyle;
+  groupLabel: string;
   isHeirloom: boolean;
   generation: 0 | 1 | 2 | 3; // 0: 일반, 1: 1G, 2: 2G, 3: 3G+
   lineageNote?: string;
@@ -106,6 +182,7 @@ export interface WeaponData {
   knockbackBonus: number;
   statusTag?: StatusTag;
   resolvesFireFrostClash?: boolean;
+  weaponSkill: WeaponSkillDef;
   description: string;
   bladeColor: number;
   bladeHex: string;
@@ -150,8 +227,10 @@ export interface Mercenary {
   weaponId: string;
   fatigue: number; // 0 ~ 100
   injury: number; // 0 ~ 100 (부상도)
-  trait: PersonalityTrait;
+  personality: MercenaryPersonality;
+  stats: MercenaryStats;
   facility: FacilitySlot;
+  staffRole: StaffRole | null;
   expeditionId: string | null;
   kills: number;
   battles: number;
@@ -189,13 +268,22 @@ export interface Expedition {
   dispatchedTurn: number;
 }
 
-export interface StaffMember {
-  roleId: StaffRoleId;
+export interface StaffSlotState {
+  roleId: StaffRole;
   roleTitle: string;
-  name: string | null;
-  bonusText: string;
-  hireCost: number;
-  hired: boolean;
+  statKeys: (keyof MercenaryStats)[];
+  assignedMercId: string | null;
+  description: string;
+}
+
+export interface StaffBuffSummary {
+  trainingExpBonusPct: number; // 수석 교관 (TEC, STR)
+  clinicHealBonusPct: number; // 치유사 (INT)
+  weaponAtkBonusPct: number; // 대장장이 (STR, VIT)
+  travelTurnReduction: number; // 스카우트 (AGI, PER)
+  blindDecodeLevel: number; // 스카우트 (PER) '?' 해독력
+  chemiGainBonusPct: number; // 상담가 (CHA, WIL)
+  mediationBonusAffinity: number; // 상담가 (CHA, WIL)
 }
 
 export interface ReactionMatch {
@@ -226,6 +314,7 @@ export interface ReadinessSealResult {
   winRateEstimate: number | null;
   partyPower: number;
   enemyPower: number | null;
+  blindHint?: string;
   terrainModifierPct: number;
   chemiModifierPct: number;
   fatiguePenaltyPct: number;

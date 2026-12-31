@@ -11,71 +11,207 @@ import type {
   ReadinessSealKind,
   ReadinessSealResult,
   Relationship,
+  StaffBuffSummary,
+  StaffSlotState,
   TerrainId,
 } from '../types/game';
 
-export function getConditionMultiplier(fatigue: number, injury: number): number {
-  let mult = 1.0;
-  if (fatigue > 85) mult -= 0.35;
-  else if (fatigue > 60) mult -= 0.22;
-  else if (fatigue > 30) mult -= 0.1;
+/**
+ * 스태프 5직책 버프 계산식 (8대 스탯 연동):
+ * - 수석 교관: TEC, STR
+ * - 치유사: INT
+ * - 대장장이: STR, VIT
+ * - 스카우트: AGI, PER
+ * - 상담가: CHA, WIL
+ */
+export function computeStaffBuffs(
+  staffSlots: StaffSlotState[],
+  roster: Mercenary[]
+): StaffBuffSummary {
+  const getMerc = (roleId: StaffSlotState['roleId']) => {
+    const slot = staffSlots.find((s) => s.roleId === roleId);
+    if (!slot?.assignedMercId) return null;
+    return roster.find((m) => m.id === slot.assignedMercId) ?? null;
+  };
 
-  if (injury > 60) mult -= 0.25;
-  else if (injury > 25) mult -= 0.12;
+  const instructor = getMerc('instructor');
+  const healer = getMerc('healer');
+  const blacksmith = getMerc('blacksmith');
+  const scout = getMerc('scout');
+  const counselor = getMerc('counselor');
 
-  return Math.max(0.45, mult);
+  const trainingExpBonusPct = instructor
+    ? Math.round(18 + instructor.stats.tec * 0.55 + instructor.stats.str * 0.35)
+    : 0;
+
+  const clinicHealBonusPct = healer
+    ? Math.round(20 + healer.stats.int * 0.85)
+    : 0;
+
+  const weaponAtkBonusPct = blacksmith
+    ? Math.round(6 + blacksmith.stats.str * 0.22 + blacksmith.stats.vit * 0.18)
+    : 0;
+
+  const travelTurnReduction = scout && scout.stats.agi + scout.stats.per >= 65 ? 1 : 0;
+  const blindDecodeLevel = scout ? Math.min(100, Math.round(scout.stats.per * 1.45 + scout.stats.agi * 0.35)) : 0;
+
+  const chemiGainBonusPct = counselor
+    ? Math.round(15 + counselor.stats.cha * 0.65 + counselor.stats.wil * 0.35)
+    : 0;
+
+  const mediationBonusAffinity = counselor
+    ? Math.round(10 + counselor.stats.cha * 0.4 + counselor.stats.wil * 0.3)
+    : 0;
+
+  return {
+    trainingExpBonusPct,
+    clinicHealBonusPct,
+    weaponAtkBonusPct,
+    travelTurnReduction,
+    blindDecodeLevel,
+    chemiGainBonusPct,
+    mediationBonusAffinity,
+  };
+}
+
+export function getConditionMultiplier(fatigue: number, injury: number, vit = 30): number {
+  // VIT(체력)가 높을수록 피로 페널티 저항
+  const vitResist = Math.max(0.65, 1 - (vit - 20) * 0.006);
+  let pen = 0;
+  if (fatigue > 85) pen += 0.34 * vitResist;
+  else if (fatigue > 60) pen += 0.21 * vitResist;
+  else if (fatigue > 30) pen += 0.09 * vitResist;
+
+  if (injury > 60) pen += 0.25;
+  else if (injury > 25) pen += 0.12;
+
+  return Math.max(0.45, 1 - pen);
 }
 
 export function getTerrainAffinityMultiplier(merc: Mercenary, terrainId: TerrainId): number {
   const race = RACES[merc.raceId];
   const cls = CLASSES[merc.classId];
   const terrain = TERRAINS[terrainId];
+  const quirks = merc.personality.quirks;
 
   let mult = 1.0;
   if (race.favoredTerrains.includes(terrainId)) mult += 0.12;
   if (race.weakTerrains.includes(terrainId)) mult -= 0.1;
   if (terrain.favoredClasses.includes(cls.id)) mult += 0.14;
   if (terrain.weakClasses.includes(cls.id)) mult -= 0.1;
+
+  // 특수 적성(quirks) 지형 연동
+  if (terrainId === 'mountain' && quirks.includes('altitude_sickness')) mult -= 0.14;
+  if (terrainId === 'swamp' && quirks.includes('swamp_immune')) mult += 0.14;
+  if (terrainId === 'night' && quirks.includes('nocturnal')) mult += 0.16;
+
   return mult;
 }
 
-export function computeMercenaryStats(merc: Mercenary, terrainId: TerrainId): BaseStats {
+/**
+ * 8대 스탯 + 성격 3~4슬롯 + 무기 + 대장장이 버프를 모두 반영한 최종 전투 스탯 산출
+ */
+export function computeMercenaryStats(
+  merc: Mercenary,
+  terrainId: TerrainId,
+  weaponAtkBonusPct = 0
+): BaseStats {
   const race = RACES[merc.raceId];
   const cls = CLASSES[merc.classId];
   const weapon = WEAPONS[merc.weaponId] ?? WEAPONS[cls.defaultWeaponId];
-  const levelScale = 1 + (merc.level - 1) * 0.14;
-  const condMult = getConditionMultiplier(merc.fatigue, merc.injury);
+  const s = merc.stats;
+  const levelScale = 1 + (merc.level - 1) * 0.12;
+  const condMult = getConditionMultiplier(merc.fatigue, merc.injury, s.vit);
   const terrainMult = getTerrainAffinityMultiplier(merc, terrainId);
 
-  const hp = Math.round((cls.baseStats.hp + (race.statMod.hp ?? 0)) * levelScale * (0.68 + 0.32 * condMult));
+  const temperament = merc.personality.combatTemperament;
+  const quirks = merc.personality.quirks;
+
+  // 유품 거부 특성 체크
+  let weaponMult = 1 + weaponAtkBonusPct / 100;
+  if (quirks.includes('heirloom_refusal')) {
+    weaponMult *= weapon.isHeirloom ? 0.78 : 1.12;
+  }
+
+  const isMagic = cls.id === 'mage' || weapon.style.includes('staff');
+  const primaryStatBonus = isMagic ? s.int * 0.65 + s.tec * 0.25 : s.str * 0.62 + s.tec * 0.22;
+
+  let atkMult = terrainMult;
+  if (temperament === 'aggressive') atkMult *= 1.1;
+  if (temperament === 'berserker') atkMult *= 1.08;
+
+  let defMult = 1.0;
+  if (temperament === 'cautious') defMult *= 1.12;
+
+  const swampSpdMult = terrainId === 'swamp' && !quirks.includes('swamp_immune') ? 0.88 : 1.0;
+  const cowardSpdMult = temperament === 'cowardly' ? 1.12 : 1.0;
+
+  const hp = Math.round(
+    (cls.baseStats.hp + (race.statMod.hp ?? 0) + s.vit * 4.2) * levelScale * (0.7 + 0.3 * condMult)
+  );
   const atk = Math.round(
-    (cls.baseStats.atk + (race.statMod.atk ?? 0) + weapon.atkBonus) * levelScale * condMult * terrainMult
+    (cls.baseStats.atk + (race.statMod.atk ?? 0) + primaryStatBonus + weapon.atkBonus * weaponMult) *
+      levelScale *
+      condMult *
+      atkMult
   );
   const def = Math.max(
     1,
-    Math.round((cls.baseStats.def + (race.statMod.def ?? 0)) * levelScale * condMult)
+    Math.round((cls.baseStats.def + (race.statMod.def ?? 0) + s.vit * 0.28) * levelScale * condMult * defMult)
   );
   const spd = Math.max(
-    65,
-    Math.round((cls.baseStats.spd + (race.statMod.spd ?? 0)) * (terrainId === 'swamp' ? 0.88 : 1.0))
+    68,
+    Math.round((cls.baseStats.spd + (race.statMod.spd ?? 0) + (s.agi - 25) * 0.85) * swampSpdMult * cowardSpdMult)
   );
   const range = cls.baseStats.range + (race.statMod.range ?? 0);
-  const critRate = Math.min(
-    0.75,
-    cls.baseStats.critRate + (race.statMod.critRate ?? 0) + weapon.critBonus
+
+  let critBonus = (s.per - 20) * 0.0045 + weapon.critBonus;
+  if (temperament === 'berserker') critBonus += 0.1;
+  if (terrainId === 'night' && quirks.includes('nocturnal')) critBonus += 0.06;
+  const critRate = Math.max(0.05, Math.min(0.8, cls.baseStats.critRate + (race.statMod.critRate ?? 0) + critBonus));
+
+  const evasion = Math.min(
+    0.42,
+    Math.max(0.02, (s.agi - 15) * 0.0045 + (temperament === 'cautious' ? 0.06 : 0))
   );
 
-  return { hp, atk, def, spd, range, critRate };
+  // INT + TEC가 무기 스킬 위력 및 쿨타임 보정
+  const skillPowerMult = 1 + (s.int * 0.0085 + s.tec * 0.0095);
+  const skillCooldownMult = Math.max(
+    0.58,
+    1 - s.int * 0.0035 - s.tec * 0.0045 - (temperament === 'stoic_mind' ? 0.1 : 0)
+  );
+  const comboEfficiency = 1 + s.tec * 0.006;
+  const lastStandChance = Math.min(0.7, Math.max(0.05, (s.wil - 15) * 0.01));
+
+  return {
+    hp,
+    atk,
+    def,
+    spd,
+    range,
+    critRate,
+    evasion,
+    skillPowerMult,
+    skillCooldownMult,
+    comboEfficiency,
+    lastStandChance,
+  };
 }
 
-export function computeMercenaryPower(merc: Mercenary, terrainId: TerrainId): number {
-  const stats = computeMercenaryStats(merc, terrainId);
+export function computeMercenaryPower(
+  merc: Mercenary,
+  terrainId: TerrainId,
+  weaponAtkBonusPct = 0
+): number {
+  const stats = computeMercenaryStats(merc, terrainId, weaponAtkBonusPct);
   const cls = CLASSES[merc.classId];
   const weapon = WEAPONS[merc.weaponId] ?? WEAPONS[cls.defaultWeaponId];
   const cleaveFactor = 1 + (cls.cleaveRadius + weapon.cleaveBonus) / 260;
+  const skillFactor = 1 + (stats.skillPowerMult - 1) * 0.55;
   const dps = (stats.atk * (1 + stats.critRate * 0.75)) / cls.attackInterval;
-  const survivability = stats.hp * (1 + stats.def * 0.035);
-  return Math.round((dps * 4.2 + survivability * 0.36) * cleaveFactor);
+  const survivability = stats.hp * (1 + stats.def * 0.035 + stats.evasion * 0.6);
+  return Math.round((dps * 4.2 + survivability * 0.36) * cleaveFactor * skillFactor);
 }
 
 export function findActiveSynergies(
@@ -101,19 +237,17 @@ export function findActiveSynergies(
   return result;
 }
 
-/**
- * 편성 화면 전용 경량 밀랍 봉인 인장(Wax Seal) 판정기.
- * BattleSimulator를 절대 호출하지 않고 경량 수식 + 정적 reactions.ts 조회만 수행한다.
- */
 export function evaluateReadinessSeal(
   party: Mercenary[],
   contract: Contract,
-  relationships: Relationship[]
+  relationships: Relationship[],
+  staffBuffs?: StaffBuffSummary
 ): ReadinessSealResult {
   const activeSynergies = findActiveSynergies(party, relationships);
   const reactionMatches = evaluatePartyReactions(party, relationships, contract.terrainId);
   const warnings: string[] = [];
   const highlights: string[] = [];
+  const weaponAtkBonusPct = staffBuffs?.weaponAtkBonusPct ?? 0;
 
   if (party.length === 0) {
     return {
@@ -140,16 +274,29 @@ export function evaluateReadinessSeal(
   let condPenaltySum = 0;
   let exhaustedCount = 0;
   let injuredCount = 0;
+  let avgPer = 0;
 
   for (const merc of party) {
-    rawPower += computeMercenaryPower(merc, contract.terrainId);
+    const giantBonus =
+      merc.personality.quirks.includes('giant_slayer') && (contract.difficulty >= 4 || contract.enemyCount >= 60)
+        ? 1.15
+        : 1.0;
+    rawPower += Math.round(computeMercenaryPower(merc, contract.terrainId, weaponAtkBonusPct) * giantBonus);
     terrainSum += (getTerrainAffinityMultiplier(merc, contract.terrainId) - 1) * 100;
-    const condPenalty = (1 - getConditionMultiplier(merc.fatigue, merc.injury)) * 100;
+    const condPenalty = (1 - getConditionMultiplier(merc.fatigue, merc.injury, merc.stats.vit)) * 100;
     condPenaltySum += condPenalty;
+    avgPer += merc.stats.per;
     if (merc.fatigue >= 65) exhaustedCount++;
     if (merc.injury >= 30) injuredCount++;
+    if (
+      merc.personality.quirks.includes('heirloom_refusal') &&
+      WEAPONS[merc.weaponId]?.isHeirloom
+    ) {
+      warnings.push(`${merc.name}: [유품 거부] 특성으로 유품 효율 저하`);
+    }
   }
 
+  avgPer = Math.round(avgPer / party.length);
   const terrainModifierPct = Math.round(terrainSum / party.length);
   const fatiguePenaltyPct = Math.round(condPenaltySum / party.length);
 
@@ -165,7 +312,6 @@ export function evaluateReadinessSeal(
     }
   }
 
-  // COMBO / CLASH 정적 반응 보정
   let reactionPct = 0;
   for (const rx of reactionMatches) {
     if (rx.kind === 'combo') {
@@ -205,6 +351,13 @@ export function evaluateReadinessSeal(
   };
 
   if (contract.isBlind) {
+    const decodeScore = (staffBuffs?.blindDecodeLevel ?? 0) + Math.round(avgPer * 0.6);
+    const blindHint =
+      decodeScore >= 70
+        ? `통찰/스카우트 해독 성공: 추정 적 규모 약 ${contract.enemyCount}마리 (${
+            partyPower >= enemyPower ? '승산 있음' : '위험 높음'
+          })`
+        : '스카우트(PER) 배치 시 ? 의뢰의 일부 정보를 해독할 수 있습니다.';
     warnings.unshift('미확인 특수 의뢰(?): 정찰 정보가 차단되어 천칭 판정이 봉인되었습니다.');
     return {
       seal: 'blind',
@@ -214,6 +367,7 @@ export function evaluateReadinessSeal(
       winRateEstimate: null,
       partyPower,
       enemyPower: null,
+      blindHint,
       terrainModifierPct,
       chemiModifierPct,
       fatiguePenaltyPct,

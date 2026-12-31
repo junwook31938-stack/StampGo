@@ -8,6 +8,7 @@ import {
   Sparkles,
   Swords,
   Trophy,
+  Wand2,
   Zap,
   ZoomIn,
   ZoomOut,
@@ -15,6 +16,7 @@ import {
 import { TERRAINS } from '../data/terrains';
 import { BattleSimulator } from '../engine/BattleSimulator';
 import { PixiArenaRenderer } from '../engine/PixiArenaRenderer';
+import { computeStaffBuffs } from '../engine/readinessSeal';
 import { useGameStore } from '../store/useGameStore';
 import type { BattleHudSnapshot } from '../types/battle';
 import type { Mercenary } from '../types/game';
@@ -27,6 +29,7 @@ export function BattleView() {
     roster,
     relationships,
     expeditions,
+    staffSlots,
     watchingExpeditionId,
     settleBattle,
   } = useGameStore();
@@ -39,6 +42,8 @@ export function BattleView() {
       .map((id) => roster.find((m) => m.id === id))
       .filter((m): m is Mercenary => Boolean(m));
   }, [expedition, roster]);
+
+  const staffBuffs = useMemo(() => computeStaffBuffs(staffSlots, roster), [staffSlots, roster]);
 
   const [debugScale, setDebugScale] = useState<DebugScaleMode>('contract');
   const [speedMult, setSpeedMult] = useState<1 | 2>(1);
@@ -79,6 +84,8 @@ export function BattleView() {
       enemyArchetype: isHorde ? 'undead_horde' : contract.enemyArchetype,
       factionName: contract.factionName,
       namedBoss: contract.namedBoss,
+      weaponAtkBonusPct: staffBuffs.weaponAtkBonusPct,
+      chemiGainBonusPct: staffBuffs.chemiGainBonusPct,
       scaleOverride:
         debugScale === 'skirmish' ? 'skirmish' : isHorde ? 'horde' : undefined,
     });
@@ -100,7 +107,6 @@ export function BattleView() {
         const rawDt = Math.min((now - lastTime) / 1000, 0.05);
         lastTime = now;
 
-        // 결과 모달 오픈(finished) 시 라이브 캔버스 틱 정지 (모바일 발열/배터리 절감)
         if (!simulator.finished) {
           const steps = speedRef.current;
           for (let s = 0; s < steps; s++) {
@@ -138,7 +144,7 @@ export function BattleView() {
       renderer.destroy();
       simRef.current = null;
     };
-  }, [party, relationships, contract, activeEnemyCount, debugScale, runSeed]);
+  }, [party, relationships, contract, activeEnemyCount, debugScale, runSeed, staffBuffs]);
 
   if (!expedition || !contract) return null;
   const terrain = TERRAINS[contract.terrainId];
@@ -158,10 +164,8 @@ export function BattleView() {
 
   return (
     <div className="safe-shell relative flex h-[100dvh] w-full flex-col overflow-hidden bg-[#16110e]">
-      {/* 던파식 우측 약 40% 사선 스크린톤 케미 컷신 */}
       <ChemiCutin event={hud?.activeCutin ?? null} />
 
-      {/* 상단 전투 HUD + 디버그 스케일 전환 바 */}
       <header className="wood-frame z-20 flex flex-wrap items-center justify-between gap-2 px-3 py-2">
         <div className="flex items-center gap-2.5">
           <span className={`rounded border px-2 py-0.5 text-[11px] font-bold ${terrain.badgeColor}`}>
@@ -173,7 +177,6 @@ export function BattleView() {
           </span>
         </div>
 
-        {/* 필수 디버그 버튼: 소수전(8마리) / 후반 핵앤슬래쉬(200~400마리) 전환 */}
         <div className="flex flex-wrap items-center gap-1.5">
           <div className="flex items-center rounded-xl border-2 border-[#0b0806] bg-[#140e0b] p-0.5 text-xs">
             <button
@@ -249,13 +252,11 @@ export function BattleView() {
         </div>
       </header>
 
-      {/* PixiJS 4단 레이어 디오라마 캔버스 */}
       <div className="relative flex-1 overflow-hidden">
         <div ref={hostRef} className="h-full w-full" />
 
-        {/* 하단 플로팅 전투 현황 HUD */}
         <div className="pointer-events-none absolute inset-x-0 bottom-3 z-10 flex justify-center px-3">
-          <div className="wood-frame flex flex-wrap items-center gap-5 rounded-2xl px-5 py-2.5">
+          <div className="wood-frame flex flex-wrap items-center gap-4 rounded-2xl px-5 py-2.5">
             <div className="flex items-center gap-1.5">
               <Shield className="h-4 w-4 text-emerald-400" />
               <span className="font-mono text-sm font-black text-emerald-300">
@@ -271,7 +272,10 @@ export function BattleView() {
               <span className="text-[11px] text-stone-400">(처치 {hud?.enemiesKilled ?? 0})</span>
             </div>
 
-            <div className="flex items-center gap-2 text-xs font-bold">
+            <div className="flex items-center gap-2.5 text-xs font-bold">
+              <span className="flex items-center gap-1 text-amber-300">
+                <Wand2 className="h-3.5 w-3.5" /> 스킬 {hud?.weaponSkillCount ?? 0}
+              </span>
               <span className="flex items-center gap-1 text-cyan-300">
                 <Zap className="h-3.5 w-3.5" /> COMBO {hud?.comboCount ?? 0}
               </span>
@@ -293,7 +297,6 @@ export function BattleView() {
           </div>
         </div>
 
-        {/* 전투 종료 정산 모달 (배경 반투명 딤 위주, 뒤쪽 캔버스 틱 일시 정지됨) */}
         {hud?.finished && hud.result && (
           <div className="absolute inset-0 z-30 flex items-center justify-center bg-black/75 p-4">
             <div className="parchment-board w-full max-w-md rounded-2xl p-6">
@@ -334,9 +337,9 @@ export function BattleView() {
                   </div>
                 </div>
                 <div>
-                  <div className="text-stone-400">케미 / 자충우돌</div>
+                  <div className="text-stone-400">무기스킬 / 케미</div>
                   <div className="font-mono text-sm font-bold">
-                    {hud.result.chemiCount}회 / {hud.result.bumpCount}회
+                    {hud.result.weaponSkillCount}회 / {hud.result.chemiCount}회
                   </div>
                 </div>
               </div>

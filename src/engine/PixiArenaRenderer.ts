@@ -8,8 +8,10 @@ interface UnitVisual {
   root: Container;
   bodyGroup: Container;
   bodyGfx: Graphics;
+  shieldGfx: Graphics;
   weaponPivot: Container;
   weaponGfx: Graphics;
+  weaponGlowGfx: Graphics;
   shadow: Graphics;
   labelContainer?: Container;
   hpBarFill?: Graphics;
@@ -17,12 +19,9 @@ interface UnitVisual {
 }
 
 /**
- * PixiJS v8 기반 4단 레이어 디오라마 탑다운 아레나 렌더러 (v2).
- * - Layer 1 (Floor): 지형 5종 배경 + 쓰러진 적 잔해/그을음을 RenderTexture에 영구 베이킹 (원본 스탬프 Graphics 재사용)
- * - Layer 2 (Shadow): 발밑 반투명 타원 그림자 (도약/비행 Y 오프셋 분리)
- * - Layer 3 (Entities & Props): 아군·적군·지형 프롭 매 프레임 zIndex = y 깊이 정렬
- * - Layer 4 (VFX & Labels): 반달 베기, 충격파, COMBO/CLASH/자충우돌 라벨, 아군 영웅 전용 축구게임식 이름표+미니 HP바
- * - 모바일 대응: resolution <= 2, touch-action: none, 모달 오픈 시 틱 정지 지원
+ * PixiJS v8 기반 4단 레이어 디오라마 탑다운 아레나 렌더러 (v3).
+ * - 무기군별 6종 고유 액티브 스킬 모션(360° 공전, 포물선 도약 내려찍기, 잔상 순간이동 X베기, 부채꼴 5연사, 화염폭풍 발광, 서리파동/신성고리) 완벽 렌더링
+ * - Layer 1 RenderTexture 영구 바닥 데칼 베이킹
  */
 export class PixiArenaRenderer {
   private app: Application | null = null;
@@ -67,7 +66,6 @@ export class PixiArenaRenderer {
     this.world = world;
     app.stage.addChild(world);
 
-    // 4단 레이어 구축
     this.layerFloor = new Container();
     this.layerShadow = new Container();
     this.layerEntities = new Container();
@@ -80,7 +78,6 @@ export class PixiArenaRenderer {
     const { arenaWidth, arenaHeight, terrainId } = simulator.config;
     this.layerFloor.addChild(this.buildFloorGraphics(terrainId, arenaWidth, arenaHeight));
 
-    // RenderTexture 바닥 데칼 레이어 생성 (잔해·그을음 영구 베이킹)
     this.decalRenderTexture = RenderTexture.create({
       width: arenaWidth,
       height: arenaHeight,
@@ -191,9 +188,20 @@ export class PixiArenaRenderer {
     this.drawBeanBody(bodyGfx, unit, false);
     bodyGroup.addChild(bodyGfx);
 
+    const shieldGfx = new Graphics();
+    shieldGfx.circle(0, -unit.radius, unit.radius * 1.45).stroke({ color: 0xfef08a, width: 2.5, alpha: 0.8 });
+    shieldGfx.visible = false;
+    root.addChild(shieldGfx);
+
     const weaponPivot = new Container();
     weaponPivot.x = unit.radius * 0.92;
     weaponPivot.y = -unit.radius * 0.72;
+
+    const weaponGlowGfx = new Graphics();
+    weaponGlowGfx.circle(0, -10, 16).fill({ color: unit.weaponSkill?.vfxColor ?? 0xfef08a, alpha: 0.42 });
+    weaponGlowGfx.visible = false;
+    weaponPivot.addChild(weaponGlowGfx);
+
     const weaponGfx = new Graphics();
     this.drawFloatingWeapon(weaponGfx, unit.weaponStyle, unit.weaponColor, unit.weaponGlowColor, unit.isAlly);
     weaponGfx.scale.set(1.3 * unit.scale);
@@ -208,7 +216,7 @@ export class PixiArenaRenderer {
 
     if (unit.isAlly) {
       labelContainer = new Container();
-      const plateW = 70;
+      const plateW = 72;
       const plateBg = new Graphics();
       plateBg.roundRect(-plateW / 2, -24, plateW, 18, 5).fill({ color: 0x16110e, alpha: 0.85 });
       plateBg.roundRect(-plateW / 2, -24, plateW, 18, 5).stroke({ color: unit.accentColor, width: 1.8 });
@@ -242,8 +250,10 @@ export class PixiArenaRenderer {
       root,
       bodyGroup,
       bodyGfx,
+      shieldGfx,
       weaponPivot,
       weaponGfx,
+      weaponGlowGfx,
       shadow,
       labelContainer,
       hpBarFill,
@@ -258,7 +268,6 @@ export class PixiArenaRenderer {
     const accentCol = isHitFlash ? 0xffffff : unit.accentColor;
     const outlineCol = isHitFlash ? 0xffffff : 0x0b0806;
 
-    // 굵은 검은 잉크 외곽선 + 단색 셀 셰이딩 2등신 팔 생략 체형
     g.roundRect(-r * 0.72, -r * 1.15, r * 1.44, r * 1.2, r * 0.62)
       .fill(accentCol)
       .stroke({ color: outlineCol, width: 2.4 });
@@ -290,24 +299,37 @@ export class PixiArenaRenderer {
     }
 
     if (style === 'sword') {
-      g.rect(-2, -22, 4, 20).fill(color).stroke({ color: 0x0b0806, width: 1.5 });
-      g.rect(-6, -3, 12, 3).fill(0xd97706).stroke({ color: 0x0b0806, width: 1 });
+      g.rect(-2.2, -23, 4.4, 21).fill(color).stroke({ color: 0x0b0806, width: 1.5 });
+      g.rect(-6.5, -3, 13, 3).fill(0xd97706).stroke({ color: 0x0b0806, width: 1 });
       g.rect(-1.8, 0, 3.6, 6).fill(0x78350f);
-    } else if (style === 'dagger') {
-      g.poly([0, -16, 3.5, -4, -3.5, -4]).fill(color).stroke({ color: 0x0b0806, width: 1.5 });
-      g.rect(-4, -4, 8, 2.5).fill(0x52525b);
-      g.rect(-1.5, -1.5, 3, 5).fill(0x27272a);
-    } else if (style === 'bow') {
-      g.arc(0, -6, 12, -Math.PI * 0.45, Math.PI * 0.45).stroke({ color, width: 3.2 });
-      g.moveTo(2, -17).lineTo(2, 5).stroke({ color: 0xe7e5e4, width: 1 });
-    } else if (style === 'staff') {
-      g.rect(-1.8, -18, 3.6, 26).fill(0x78350f).stroke({ color: 0x0b0806, width: 1 });
-      g.circle(0, -20, 5.5).fill(color).stroke({ color: 0x0b0806, width: 1.5 });
-    } else {
+    } else if (style === 'hammer') {
+      g.rect(-2, -22, 4, 28).fill(0x78350f).stroke({ color: 0x0b0806, width: 1.2 });
+      g.roundRect(-9, -24, 18, 10, 2).fill(color).stroke({ color: 0x0b0806, width: 1.6 });
+    } else if (style === 'greataxe') {
       g.rect(-2, -22, 4, 28).fill(0x57534e);
       g.poly([2, -22, 13, -16, 12, -4, 2, -9]).fill(color).stroke({ color: 0x0b0806, width: 1.5 });
       if (isAlly) {
         g.poly([-2, -20, -10, -14, -9, -6, -2, -10]).fill(color).stroke({ color: 0x0b0806, width: 1.5 });
+      }
+    } else if (style === 'dagger') {
+      g.poly([0, -16, 3.5, -4, -3.5, -4]).fill(color).stroke({ color: 0x0b0806, width: 1.5 });
+      g.rect(-4, -4, 8, 2.5).fill(0x52525b);
+      g.rect(-1.5, -1.5, 3, 5).fill(0x27272a);
+    } else if (style === 'scythe') {
+      g.rect(-1.8, -24, 3.6, 30).fill(0x3f3f46).stroke({ color: 0x0b0806, width: 1.2 });
+      g.poly([0, -24, 16, -20, 14, -10, 2, -17]).fill(color).stroke({ color: 0x0b0806, width: 1.5 });
+    } else if (style === 'bow') {
+      g.arc(0, -6, 12, -Math.PI * 0.45, Math.PI * 0.45).stroke({ color, width: 3.2 });
+      g.moveTo(2, -17).lineTo(2, 5).stroke({ color: 0xe7e5e4, width: 1 });
+    } else if (style === 'crossbow') {
+      g.rect(-2, -14, 4, 18).fill(0x78350f).stroke({ color: 0x0b0806, width: 1.2 });
+      g.rect(-11, -12, 22, 4).fill(color).stroke({ color: 0x0b0806, width: 1.4 });
+    } else {
+      // fire_staff / frost_staff / holy_staff
+      g.rect(-1.8, -18, 3.6, 26).fill(0x78350f).stroke({ color: 0x0b0806, width: 1 });
+      g.circle(0, -20, 6).fill(color).stroke({ color: 0x0b0806, width: 1.5 });
+      if (style === 'holy_staff') {
+        g.circle(0, -20, 9).stroke({ color: 0xfef9c3, width: 1.5 });
       }
     }
   }
@@ -315,7 +337,7 @@ export class PixiArenaRenderer {
   public sync(simulator: BattleSimulator): void {
     if (!this.app || !this.world || !this.vfxGfx || !this.calloutLayer) return;
 
-    // 1) RenderTexture 베이킹: 쓰러진 적 잔해 및 광역기 그을음을 RenderTexture에 누적하고 원본 스탬프 재사용
+    // 1) RenderTexture 베이킹
     if (simulator.newDecals.length > 0 && this.decalRenderTexture && this.decalStampGfx) {
       this.decalStampGfx.clear();
       for (const decal of simulator.newDecals) {
@@ -330,7 +352,7 @@ export class PixiArenaRenderer {
       simulator.newDecals.length = 0;
     }
 
-    // 2) 유닛 동기화 + zIndex = y 깊이 정렬
+    // 2) 유닛 동기화 + 무기 스킬 모션
     let allySumX = 0;
     let allySumY = 0;
     let allyCount = 0;
@@ -357,12 +379,15 @@ export class PixiArenaRenderer {
       vis.shadow.visible = true;
       vis.shadow.x = u.x;
       vis.shadow.y = u.y + 4;
-      vis.shadow.scale.set(Math.max(0.45, 1 - u.z * 0.012));
+      vis.shadow.scale.set(Math.max(0.45, 1 - u.z * 0.01));
 
       vis.root.x = u.x;
       vis.root.y = u.y - u.z;
       vis.root.zIndex = u.y;
       vis.bodyGroup.scale.set(u.facing * u.squashX, u.squashY);
+
+      vis.shieldGfx.visible = u.shieldHp > 0;
+      vis.weaponGlowGfx.visible = u.weaponGlowActive;
 
       const isFlash = u.hitFlashTimer > 0;
       if (isFlash !== vis.lastHitFlash) {
@@ -370,8 +395,16 @@ export class PixiArenaRenderer {
         vis.lastHitFlash = isFlash;
       }
 
-      vis.weaponPivot.x = u.radius * 0.92 + u.weaponThrust;
-      vis.weaponPivot.rotation = u.weaponSwingAngle * u.facing;
+      // 무기 공전(회전 대베기) vs 일반 떠다니는 무기 오프셋
+      if (u.weaponOrbitRadius > 0) {
+        vis.weaponPivot.x = Math.cos(u.weaponOrbitAngle) * u.weaponOrbitRadius;
+        vis.weaponPivot.y = -u.radius * 0.8 + Math.sin(u.weaponOrbitAngle) * u.weaponOrbitRadius * 0.65;
+        vis.weaponPivot.rotation = u.weaponOrbitAngle + Math.PI * 0.5;
+      } else {
+        vis.weaponPivot.x = u.radius * 0.92 + u.weaponThrust + u.weaponOffsetX;
+        vis.weaponPivot.y = -u.radius * 0.72 + u.weaponOffsetY;
+        vis.weaponPivot.rotation = u.weaponSwingAngle * u.facing;
+      }
 
       if (vis.labelContainer && vis.hpBarFill) {
         vis.labelContainer.visible = true;
@@ -384,7 +417,7 @@ export class PixiArenaRenderer {
       }
     }
 
-    // 3) Layer 4 VFX
+    // 3) Layer 4 VFX (기본 + 6종 무기군 고유 스킬 VFX)
     this.vfxGfx.clear();
     for (let i = 0; i < simulator.vfx.length; i++) {
       const fx = simulator.vfx[i];
@@ -396,6 +429,81 @@ export class PixiArenaRenderer {
         this.vfxGfx
           .arc(fx.x, fx.y - 10, r, fx.angle - arcSpan * 0.5, fx.angle + arcSpan * 0.5)
           .stroke({ color: fx.color, width: Math.max(3, 16 * t), alpha: t * 0.92 });
+      } else if (fx.kind === 'whirlwind') {
+        // 360° 원형 회전 대베기 이중 링
+        const r = fx.radius * (0.65 + (1 - t) * 0.4);
+        this.vfxGfx
+          .circle(fx.x, fx.y, r)
+          .stroke({ color: fx.color, width: Math.max(4, 18 * t), alpha: t * 0.92 });
+        this.vfxGfx
+          .circle(fx.x, fx.y, r * 0.72)
+          .stroke({ color: 0xffffff, width: Math.max(2, 8 * t), alpha: t * 0.85 });
+      } else if (fx.kind === 'earthshatter') {
+        // 대지 분쇄 충격파 + 방사형 균열
+        const r = fx.radius * (0.35 + (1 - t) * 0.75);
+        this.vfxGfx
+          .circle(fx.x, fx.y, r)
+          .fill({ color: fx.color, alpha: t * 0.26 })
+          .stroke({ color: 0xfef08a, width: 7 * t, alpha: t });
+        for (let k = 0; k < 6; k++) {
+          const a = (k / 6) * Math.PI * 2;
+          this.vfxGfx
+            .moveTo(fx.x, fx.y)
+            .lineTo(fx.x + Math.cos(a) * r, fx.y + Math.sin(a) * r)
+            .stroke({ color: 0x1c1917, width: 3 * t, alpha: t * 0.75 });
+        }
+      } else if (fx.kind === 'cross_slash') {
+        // X자 교차 베기
+        const len = fx.radius * 0.85;
+        this.vfxGfx
+          .moveTo(fx.x - len, fx.y - len)
+          .lineTo(fx.x + len, fx.y + len)
+          .stroke({ color: fx.color, width: 9 * t, alpha: t });
+        this.vfxGfx
+          .moveTo(fx.x + len, fx.y - len)
+          .lineTo(fx.x - len, fx.y + len)
+          .stroke({ color: 0xffffff, width: 7 * t, alpha: t });
+      } else if (fx.kind === 'afterimage' && fx.targetX !== undefined && fx.targetY !== undefined) {
+        // 순간이동 잔상 + 이동 선
+        this.vfxGfx
+          .circle(fx.x, fx.y - 12, fx.radius)
+          .fill({ color: fx.color, alpha: t * 0.45 });
+        this.vfxGfx
+          .moveTo(fx.x, fx.y - 10)
+          .lineTo(fx.targetX, fx.targetY - 10)
+          .stroke({ color: fx.color, width: 5 * t, alpha: t * 0.7 });
+      } else if (fx.kind === 'fan_arrow' && fx.targetX !== undefined && fx.targetY !== undefined) {
+        // 부채꼴 관통 화살 궤적
+        this.vfxGfx
+          .moveTo(fx.x, fx.y)
+          .lineTo(fx.targetX, fx.targetY)
+          .stroke({ color: fx.color, width: 4.5 * t, alpha: t * 0.95 });
+      } else if (fx.kind === 'flame_storm') {
+        // 화염 폭풍 원형 장판 폭발
+        const r = fx.radius * (0.45 + (1 - t) * 0.6);
+        this.vfxGfx
+          .circle(fx.x, fx.y, r)
+          .fill({ color: fx.color, alpha: t * 0.36 })
+          .stroke({ color: 0xfef08a, width: 8 * t, alpha: t });
+        this.vfxGfx
+          .circle(fx.x, fx.y, r * 0.55)
+          .fill({ color: 0xfef08a, alpha: t * 0.42 });
+      } else if (fx.kind === 'frost_wave') {
+        // 전방 부채꼴 냉기 서리 파동
+        const r = fx.radius * (0.4 + (1 - t) * 0.68);
+        this.vfxGfx
+          .arc(fx.x, fx.y, r, fx.angle - 0.75, fx.angle + 0.75)
+          .stroke({ color: fx.color, width: 18 * t, alpha: t * 0.9 });
+        this.vfxGfx
+          .arc(fx.x, fx.y, r * 0.72, fx.angle - 0.65, fx.angle + 0.65)
+          .stroke({ color: 0xe0f2fe, width: 8 * t, alpha: t * 0.85 });
+      } else if (fx.kind === 'holy_ring') {
+        // 신성 축복 고리
+        const r = fx.radius * (0.45 + (1 - t) * 0.65);
+        this.vfxGfx
+          .circle(fx.x, fx.y, r)
+          .fill({ color: fx.color, alpha: t * 0.2 })
+          .stroke({ color: 0xfef9c3, width: 10 * t, alpha: t * 0.95 });
       } else if (fx.kind === 'shockwave' || fx.kind === 'reaction_burst') {
         const r = fx.radius * (0.35 + (1 - t) * 0.85);
         this.vfxGfx
@@ -416,7 +524,7 @@ export class PixiArenaRenderer {
       }
     }
 
-    // 4) Layer 4 데미지 / COMBO / CLASH / 자충우돌 풀링 텍스트
+    // 4) Layer 4 데미지 / COMBO / CLASH / 자충우돌 / 무기 스킬 팝업 텍스트
     const callouts = simulator.callouts;
     while (this.calloutPool.length < callouts.length) {
       const txt = new Text({
@@ -445,14 +553,22 @@ export class PixiArenaRenderer {
         item.alpha = Math.min(1, (data.life / data.maxLife) * 1.5);
         item.style.fill = data.color;
         item.scale.set(
-          data.kind === 'combo' ? 1.25 : data.kind === 'bump' ? 1.1 : data.isCrit ? 1.2 : 0.95
+          data.kind === 'skill'
+            ? 1.15
+            : data.kind === 'combo'
+            ? 1.25
+            : data.kind === 'bump'
+            ? 1.1
+            : data.isCrit
+            ? 1.2
+            : 0.95
         );
       } else {
         item.visible = false;
       }
     }
 
-    // 5) 동적 카메라 추적 + 줌 전환 + 카메라 흔들림
+    // 5) 동적 카메라 추적 + 줌 전환 + 흔들림
     const focusX = allyCount > 0 ? allySumX / allyCount + 75 : simulator.config.arenaWidth * 0.5;
     const focusY = allyCount > 0 ? allySumY / allyCount : simulator.config.arenaHeight * 0.5;
     this.cameraX += (focusX - this.cameraX) * 0.08;

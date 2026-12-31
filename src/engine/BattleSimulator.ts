@@ -16,7 +16,7 @@ import type {
   FloorDecal,
   SlashVfx,
 } from '../types/battle';
-import type { ActiveSynergy, Mercenary, Relationship } from '../types/game';
+import type { ActiveSynergy, Mercenary, Relationship, StatusTag } from '../types/game';
 import { SpatialHashGrid } from './SpatialHashGrid';
 import { computeMercenaryStats, findActiveSynergies } from './readinessSeal';
 
@@ -27,11 +27,10 @@ const RELATION_ACCENT: Record<'lover' | 'best_friend' | 'rival', string> = {
 };
 
 /**
- * PixiJS와 완전히 분리된 순수 TypeScript 전투 시뮬레이터 (v2).
+ * PixiJS와 완전히 분리된 순수 TypeScript 전투 시뮬레이터 (v3).
  * - 실시간 관전(`step`) 및 고속 스킵(`runInstantSimulation`) 공용
- * - 상태 태그 기반 COMBO / CLASH 반응 및 대규모 난전 쓰로틀링
- * - 초기 호흡 불일치(자충우돌) 충돌 이벤트
- * - 전투 결과로 관계 변화·적대 세력/네임드 원한·연대기 이벤트 산출
+ * - 8대 스탯 + 전투 기질 AI + 무기군별 6종 고유 액티브 스킬 & 코드 모션
+ * - 상태 태그 기반 COMBO / CLASH 반응 + 스킬 발동 쓰로틀링 팝업
  */
 export class BattleSimulator {
   public readonly config: BattleConfig;
@@ -55,6 +54,7 @@ export class BattleSimulator {
   public comboCount = 0;
   public clashCount = 0;
   public bumpCount = 0;
+  public weaponSkillCount = 0;
 
   private readonly grid: SpatialHashGrid<BattleUnit>;
   private readonly queryBuffer: BattleUnit[] = [];
@@ -142,7 +142,7 @@ export class BattleSimulator {
     const last = this.calloutThrottle.get(throttleKey) ?? -999;
     if (this.elapsedSeconds - last < minInterval) return;
     this.calloutThrottle.set(throttleKey, this.elapsedSeconds);
-    if (this.callouts.length >= 56 && callout.kind === 'damage') return;
+    if (this.callouts.length >= 62 && callout.kind === 'damage') return;
     this.callouts.push({ id: this.nextId('call'), ...callout });
   }
 
@@ -181,11 +181,17 @@ export class BattleSimulator {
       const race = RACES[merc.raceId];
       const cls = CLASSES[merc.classId];
       const weapon = WEAPONS[merc.weaponId] ?? WEAPONS[cls.defaultWeaponId];
-      const stats = computeMercenaryStats(merc, terrainId);
+      const stats = computeMercenaryStats(merc, terrainId, this.config.weaponAtkBonusPct ?? 0);
 
       const frontOffset = cls.isRanged ? -150 : -55;
       const startX = arenaWidth * 0.3 + frontOffset + (Math.random() - 0.5) * 26;
       const startY = centerY + (idx - (party.length - 1) / 2) * spacing;
+
+      const agiSpeedMult = Math.max(0.7, 1 - (merc.stats.agi - 25) * 0.004);
+      const skillInterval = Math.max(
+        2.2,
+        weapon.weaponSkill.cooldown * stats.skillCooldownMult * (isHorde ? 0.82 : 1.0)
+      );
 
       this.units.push({
         id: this.nextId('ally'),
@@ -194,10 +200,29 @@ export class BattleSimulator {
         isAlly: true,
         raceId: merc.raceId,
         classId: merc.classId,
+        combatTemperament: merc.personality.combatTemperament,
         weaponStyle: weapon.style,
         weaponColor: weapon.bladeColor,
         weaponGlowColor: weapon.glowColor,
         isHeirloomWeapon: weapon.isHeirloom,
+        weaponSkill: weapon.weaponSkill,
+        weaponSkillCooldown: 1.0 + idx * 0.45,
+        weaponSkillInterval: skillInterval,
+        skillPowerMult: stats.skillPowerMult,
+        comboEfficiency: stats.comboEfficiency,
+        evasion: stats.evasion,
+        lastStandChance: stats.lastStandChance,
+        lastStandUsed: false,
+        shieldHp: 0,
+        activeSkillMotion: null,
+        activeSkillTimer: 0,
+        activeSkillDuration: 0,
+        activeSkillTriggered: false,
+        weaponOrbitAngle: 0,
+        weaponOrbitRadius: 0,
+        weaponOffsetX: 0,
+        weaponOffsetY: 0,
+        weaponGlowActive: false,
         attackTags: getMercenaryTags(merc),
         statusTag: null,
         statusTimer: 0,
@@ -216,9 +241,10 @@ export class BattleSimulator {
         range: stats.range,
         critRate: stats.critRate,
         cleaveRadius: cls.cleaveRadius + weapon.cleaveBonus + (isHorde ? 46 : 0),
-        knockbackPower: cls.knockbackPower + weapon.knockbackBonus + (isHorde ? 80 : 0),
+        knockbackPower:
+          cls.knockbackPower + weapon.knockbackBonus + Math.round(merc.stats.str * 0.9) + (isHorde ? 80 : 0),
         attackCooldown: Math.random() * 0.25,
-        attackInterval: cls.attackInterval * (isHorde ? 0.78 : 1.0),
+        attackInterval: cls.attackInterval * agiSpeedMult * (isHorde ? 0.78 : 1.0),
         radius: 17 * race.scale,
         facing: 1,
         aimAngle: 0,
@@ -233,7 +259,7 @@ export class BattleSimulator {
         bodyColor: race.bodyColor,
         accentColor: race.accentColor,
         scale: race.scale * 1.15,
-        isRanged: cls.isRanged,
+        isRanged: cls.isRanged || weapon.style === 'bow' || weapon.style === 'crossbow' || weapon.style.includes('staff'),
         canLeap: cls.canLeap,
         isFlying: false,
         kills: 0,
@@ -253,11 +279,11 @@ export class BattleSimulator {
       BattleConfig['enemyArchetype'],
       { body: number; accent: number; weapon: BattleUnit['weaponStyle']; hpMult: number; atkMult: number; spd: number; flyingChance: number }
     > = {
-      goblin: { body: 0x65a30d, accent: 0x365314, weapon: 'dagger', hpMult: 0.75, atkMult: 0.8, spd: 118, flyingChance: 0 },
-      bandit: { body: 0x78716c, accent: 0x991b1b, weapon: 'sword', hpMult: 1.0, atkMult: 1.0, spd: 108, flyingChance: 0 },
-      orc_raider: { body: 0x4d7c0f, accent: 0x7f1d1d, weapon: 'greataxe', hpMult: 1.45, atkMult: 1.2, spd: 96, flyingChance: 0 },
-      undead_horde: { body: 0x94a3b8, accent: 0x4c1d95, weapon: 'sword', hpMult: 0.62, atkMult: 0.7, spd: 92, flyingChance: 0.14 },
-      demon_swarm: { body: 0x991b1b, accent: 0xf97316, weapon: 'greataxe', hpMult: 0.82, atkMult: 0.88, spd: 115, flyingChance: 0.2 },
+      goblin: { body: 0x65a30d, accent: 0x365314, weapon: 'dagger', hpMult: 0.75, atkMult: 0.8, spd: 118, flyingChance: 0.12 },
+      bandit: { body: 0x78716c, accent: 0x991b1b, weapon: 'sword', hpMult: 1.0, atkMult: 1.0, spd: 108, flyingChance: 0.1 },
+      orc_raider: { body: 0x4d7c0f, accent: 0x7f1d1d, weapon: 'greataxe', hpMult: 1.45, atkMult: 1.2, spd: 96, flyingChance: 0.08 },
+      undead_horde: { body: 0x94a3b8, accent: 0x4c1d95, weapon: 'sword', hpMult: 0.62, atkMult: 0.7, spd: 92, flyingChance: 0.16 },
+      demon_swarm: { body: 0x991b1b, accent: 0xf97316, weapon: 'greataxe', hpMult: 0.82, atkMult: 0.88, spd: 115, flyingChance: 0.22 },
     };
 
     const style = archetypeStyle[enemyArchetype];
@@ -266,15 +292,18 @@ export class BattleSimulator {
 
     for (let i = 0; i < enemyCount; i++) {
       const isFlying = Math.random() < style.flyingChance;
+      // 약 20%의 적은 후열 원거리(궁수/마법사) 역할 부여 -> 단검 그림자 급습 우선 타겟!
+      const isBacklineRanged = !isFlying && i % 5 === 4;
+
       let x: number;
       let y: number;
       if (isHorde) {
         const angle = (Math.random() - 0.5) * Math.PI * 1.45;
-        const dist = 260 + Math.random() * 540;
+        const dist = (isBacklineRanged ? 420 : 260) + Math.random() * 440;
         x = Math.min(arenaWidth - 40, Math.max(arenaWidth * 0.45, arenaWidth * 0.5 + Math.cos(angle) * dist));
         y = Math.min(arenaHeight - 45, Math.max(45, arenaHeight * 0.5 + Math.sin(angle) * dist * 0.84));
       } else {
-        x = arenaWidth * (0.62 + Math.random() * 0.24);
+        x = arenaWidth * ((isBacklineRanged ? 0.76 : 0.6) + Math.random() * 0.18);
         y = arenaHeight * (0.2 + Math.random() * 0.6);
       }
 
@@ -284,10 +313,35 @@ export class BattleSimulator {
         id: this.nextId('enemy'),
         name: '적군',
         isAlly: false,
-        classId: style.weapon === 'greataxe' ? 'barbarian' : style.weapon === 'dagger' ? 'rogue' : 'warrior',
-        weaponStyle: style.weapon,
+        classId: isBacklineRanged
+          ? i % 2 === 0
+            ? 'archer'
+            : 'mage'
+          : style.weapon === 'greataxe'
+          ? 'barbarian'
+          : style.weapon === 'dagger'
+          ? 'rogue'
+          : 'warrior',
+        weaponStyle: isBacklineRanged ? (i % 2 === 0 ? 'bow' : 'fire_staff') : style.weapon,
         weaponColor: 0x57534e,
         isHeirloomWeapon: false,
+        weaponSkillCooldown: 999,
+        weaponSkillInterval: 999,
+        skillPowerMult: 1,
+        comboEfficiency: 1,
+        evasion: 0.02,
+        lastStandChance: 0,
+        lastStandUsed: true,
+        shieldHp: 0,
+        activeSkillMotion: null,
+        activeSkillTimer: 0,
+        activeSkillDuration: 0,
+        activeSkillTriggered: false,
+        weaponOrbitAngle: 0,
+        weaponOrbitRadius: 0,
+        weaponOffsetX: 0,
+        weaponOffsetY: 0,
+        weaponGlowActive: false,
         attackTags: enemyArchetype === 'demon_swarm' ? ['curse'] : [],
         statusTag: ambientTag,
         statusTimer: ambientTag ? 999 : 0,
@@ -303,7 +357,7 @@ export class BattleSimulator {
         atk: baseAtk,
         def: isHorde ? 2 : 5,
         spd: style.spd * (0.9 + Math.random() * 0.22),
-        range: 36,
+        range: isBacklineRanged ? 190 : 36,
         critRate: 0.05,
         cleaveRadius: 34,
         knockbackPower: 55,
@@ -323,7 +377,7 @@ export class BattleSimulator {
         bodyColor: style.body,
         accentColor: style.accent,
         scale: unitScale,
-        isRanged: false,
+        isRanged: isBacklineRanged,
         canLeap: false,
         isFlying,
         kills: 0,
@@ -400,6 +454,9 @@ export class BattleSimulator {
     if (u.hitFlashTimer > 0) u.hitFlashTimer = Math.max(0, u.hitFlashTimer - dt);
     if (u.knockbackTimer > 0) u.knockbackTimer = Math.max(0, u.knockbackTimer - dt);
     if (u.attackCooldown > 0) u.attackCooldown = Math.max(0, u.attackCooldown - dt);
+    if (u.isAlly && u.weaponSkill && u.weaponSkillCooldown > 0) {
+      u.weaponSkillCooldown = Math.max(0, u.weaponSkillCooldown - dt);
+    }
 
     // 상태 태그 지속시간 감쇠 (늪지 상시 wet 제외)
     if (u.statusTag && u.statusTimer < 500) {
@@ -415,25 +472,38 @@ export class BattleSimulator {
     u.squashY += (1 - u.squashY) * Math.min(1, dt * 14);
     u.weaponThrust += (0 - u.weaponThrust) * Math.min(1, dt * 16);
 
+    if (u.state !== 'skill') {
+      u.weaponOffsetX += (0 - u.weaponOffsetX) * Math.min(1, dt * 14);
+      u.weaponOffsetY += (0 - u.weaponOffsetY) * Math.min(1, dt * 14);
+      u.weaponOrbitRadius = 0;
+      u.weaponGlowActive = false;
+    }
+
     if (u.isFlying) {
       u.z = 22 + Math.sin(this.elapsedSeconds * 5 + u.x * 0.05) * 6;
     } else if (u.z > 0 || u.vz !== 0) {
-      u.vz -= 780 * dt;
+      u.vz -= 820 * dt;
       u.z += u.vz * dt;
       if (u.z <= 0) {
         u.z = 0;
         u.vz = 0;
-        u.squashX = 1.2;
-        u.squashY = 0.82;
+        u.squashX = 1.24;
+        u.squashY = 0.78;
       }
     }
 
-    if (u.knockbackTimer > 0) {
+    if (u.knockbackTimer > 0 && u.state !== 'skill') {
       u.x += u.vx * dt;
       u.y += u.vy * dt;
       u.vx *= Math.pow(0.06, dt);
       u.vy *= Math.pow(0.06, dt);
       this.clampToArena(u);
+      return;
+    }
+
+    // 무기 고유 액티브 스킬 진행 중
+    if (u.state === 'skill' && u.activeSkillMotion && u.weaponSkill) {
+      this.updateActiveSkill(u, dt);
       return;
     }
 
@@ -470,7 +540,7 @@ export class BattleSimulator {
       return;
     }
 
-    const searchRadius = u.isAlly ? 950 : 1250;
+    const searchRadius = u.isAlly ? 1050 : 1250;
     const target = this.grid.findNearest(
       u.x,
       u.y,
@@ -490,12 +560,45 @@ export class BattleSimulator {
     u.aimAngle = Math.atan2(dy, dx);
     u.facing = dx >= 0 ? 1 : -1;
 
+    // 겁쟁이 기질: 체력 30% 미만이면 잠시 후퇴 기동
+    if (
+      u.isAlly &&
+      u.combatTemperament === 'cowardly' &&
+      u.hp < u.maxHp * 0.3 &&
+      dist < 130
+    ) {
+      u.state = 'move';
+      u.x -= (dx / dist) * u.spd * 0.9 * dt;
+      u.y -= (dy / dist) * u.spd * 0.9 * dt;
+      this.clampToArena(u);
+      return;
+    }
+
+    // 무기 고유 액티브 스킬 발동 체크 (사거리 여유 포함)
+    if (u.isAlly && u.weaponSkill && u.weaponSkillCooldown <= 0) {
+      const skillCastRange =
+        u.weaponSkill.motion === 'shadow_ambush'
+          ? 420
+          : u.weaponSkill.motion === 'holy_ring'
+          ? 999
+          : u.weaponSkill.motion === 'earthshatter_leap'
+          ? 240
+          : Math.max(u.range + 45, u.weaponSkill.radius * 0.95);
+
+      if (dist <= skillCastRange) {
+        this.startWeaponSkill(u);
+        return;
+      }
+    }
+
     const effectiveRange = u.range + target.radius;
     if (dist <= effectiveRange) {
       if (u.attackCooldown <= 0) {
+        const berserkRate =
+          u.combatTemperament === 'berserker' && u.hp < u.maxHp * 0.5 ? 0.72 : 1.0;
         u.state = 'windup';
         u.stateTimer = u.isAlly ? 0.12 : 0.16;
-        u.attackCooldown = u.attackInterval;
+        u.attackCooldown = u.attackInterval * berserkRate;
       } else {
         u.state = 'idle';
         u.weaponSwingAngle = Math.sin(this.elapsedSeconds * 4) * 0.08;
@@ -506,8 +609,9 @@ export class BattleSimulator {
         u.vz = 230;
       }
 
-      const moveVx = (dx / dist) * u.spd;
-      const moveVy = (dy / dist) * u.spd;
+      const moveSpeed = u.statusTag === 'frost' ? u.spd * 0.65 : u.spd;
+      const moveVx = (dx / dist) * moveSpeed;
+      const moveVy = (dy / dist) * moveSpeed;
 
       const neighbors = this.grid.queryRadius(u.x, u.y, u.radius * 2.1, this.queryBuffer);
       let sepX = 0;
@@ -524,7 +628,6 @@ export class BattleSimulator {
           sepX += (ndx / nd) * push * 135;
           sepY += (ndy / nd) * push * 135;
 
-          // 초기 호흡 불일치(자충우돌) 충돌 이벤트 (아군 근접끼리 부딪힐 때)
           if (u.isAlly && n.isAlly && this.bumpCooldown <= 0 && nd < (u.radius + n.radius) * 0.72) {
             this.handleAllyBump(u, n);
           }
@@ -537,9 +640,592 @@ export class BattleSimulator {
     }
   }
 
+  private startWeaponSkill(u: BattleUnit): void {
+    const skill = u.weaponSkill;
+    if (!skill) return;
+
+    u.state = 'skill';
+    u.activeSkillMotion = skill.motion;
+    u.activeSkillTriggered = false;
+    u.weaponSkillCooldown = u.weaponSkillInterval;
+    this.weaponSkillCount += 1;
+
+    const durations: Record<typeof skill.motion, number> = {
+      whirlwind_slash: 0.48,
+      earthshatter_leap: 0.56,
+      shadow_ambush: 0.34,
+      fan_volley: 0.36,
+      flame_storm: 0.46,
+      frost_wave: 0.38,
+      holy_ring: 0.46,
+    };
+
+    u.activeSkillDuration = durations[skill.motion];
+    u.activeSkillTimer = u.activeSkillDuration;
+
+    // 도약 스킬 시작 시 포물선 도약 발사
+    if (skill.motion === 'earthshatter_leap') {
+      u.vz = 330;
+      u.vx = Math.cos(u.aimAngle) * 210;
+      u.vy = Math.sin(u.aimAngle) * 210;
+    }
+
+    // 영웅 머리 위 이름표 옆 0.8초 짧은 스킬 팝업 (쓰로틀링)
+    this.pushThrottledCallout(`wskill_${u.id}`, 1.2, {
+      kind: 'skill',
+      x: u.x + 26,
+      y: u.y - u.z - u.radius * 2.75,
+      vy: -16,
+      text: `✦ ${skill.name}!`,
+      color: skill.calloutColor,
+      isCrit: true,
+      life: 0.82,
+      maxLife: 0.82,
+    });
+  }
+
+  private updateActiveSkill(u: BattleUnit, dt: number): void {
+    const skill = u.weaponSkill;
+    const motion = u.activeSkillMotion;
+    if (!skill || !motion) {
+      u.state = 'idle';
+      return;
+    }
+
+    u.activeSkillTimer -= dt;
+    const progress = 1 - Math.max(0, u.activeSkillTimer / u.activeSkillDuration);
+
+    if (motion === 'whirlwind_slash') {
+      // 1) 검/대검: 캐릭터 중심 반경으로 360°~720° 고속 회전
+      u.weaponOrbitRadius = u.radius * 2.15;
+      u.weaponOrbitAngle = progress * Math.PI * 4;
+      u.weaponSwingAngle = u.weaponOrbitAngle;
+      u.weaponGlowActive = true;
+      u.squashX = 1.12;
+      u.squashY = 0.9;
+
+      if (!u.activeSkillTriggered && progress >= 0.35) {
+        u.activeSkillTriggered = true;
+        this.vfx.push({
+          id: this.nextId('whirl'),
+          kind: 'whirlwind',
+          x: u.x,
+          y: u.y - 8,
+          angle: 0,
+          radius: skill.radius,
+          color: skill.vfxColor,
+          life: 0.32,
+          maxLife: 0.32,
+        });
+        this.applySkillAreaDamage(u, u.x, u.y, skill.radius, skill.damageMult, skill.knockbackMult, skill.statusTag);
+        this.hitstopTimer = 0.04;
+        this.shakeIntensity = Math.min(12, this.shakeIntensity + 5.5);
+      }
+    } else if (motion === 'earthshatter_leap') {
+      // 2) 망치/도끼: 포물선 도약 + 착지 시 120° 내려찍기 + 충격파
+      u.weaponGlowActive = true;
+      if (progress < 0.72) {
+        u.x += u.vx * dt;
+        u.y += u.vy * dt;
+        this.clampToArena(u);
+        u.weaponSwingAngle = -1.9 * u.facing;
+        u.weaponOffsetY = -12;
+      } else {
+        u.weaponSwingAngle = 2.1 * u.facing; // 120° 강타 내려찍기
+        u.weaponOffsetY = 4;
+      }
+
+      if (!u.activeSkillTriggered && progress >= 0.72) {
+        u.activeSkillTriggered = true;
+        u.z = 0;
+        u.vz = 0;
+        u.squashX = 1.38;
+        u.squashY = 0.7;
+
+        const slamX = u.x + Math.cos(u.aimAngle) * 28;
+        const slamY = u.y + Math.sin(u.aimAngle) * 28;
+        this.vfx.push({
+          id: this.nextId('slam'),
+          kind: 'earthshatter',
+          x: slamX,
+          y: slamY,
+          angle: 0,
+          radius: skill.radius,
+          color: skill.vfxColor,
+          life: 0.36,
+          maxLife: 0.36,
+        });
+        this.newDecals.push({
+          id: this.nextId('slam_decal'),
+          kind: 'scorch',
+          x: slamX,
+          y: slamY,
+          radius: skill.radius * 0.45,
+          rotation: 0,
+          color: 0x1c1917,
+          alpha: 0.35,
+        });
+        this.applySkillAreaDamage(u, slamX, slamY, skill.radius, skill.damageMult, skill.knockbackMult, skill.statusTag);
+        this.hitstopTimer = 0.045;
+        this.shakeIntensity = Math.min(14, this.shakeIntensity + 8);
+      }
+    } else if (motion === 'shadow_ambush') {
+      // 3) 단검/낫: 최후열 적 뒤로 잔상 순간이동 + X자 교차 찌르기
+      u.weaponGlowActive = true;
+      if (!u.activeSkillTriggered && progress >= 0.25) {
+        u.activeSkillTriggered = true;
+        const backlineTarget = this.findBacklineEnemy(u, 460);
+        if (backlineTarget) {
+          // 출발 위치 잔상 VFX
+          this.vfx.push({
+            id: this.nextId('after'),
+            kind: 'afterimage',
+            x: u.x,
+            y: u.y,
+            targetX: backlineTarget.x,
+            targetY: backlineTarget.y,
+            angle: Math.atan2(backlineTarget.y - u.y, backlineTarget.x - u.x),
+            radius: u.radius,
+            color: skill.vfxColor,
+            life: 0.32,
+            maxLife: 0.32,
+          });
+
+          // 대상 등 뒤로 순간이동
+          u.x = backlineTarget.x + (backlineTarget.x > u.x ? 26 : -26);
+          u.y = backlineTarget.y + (Math.random() - 0.5) * 14;
+          this.clampToArena(u);
+          u.facing = backlineTarget.x >= u.x ? 1 : -1;
+          u.aimAngle = Math.atan2(backlineTarget.y - u.y, backlineTarget.x - u.x);
+
+          // 빠른 X자 교차 찌르기 VFX
+          this.vfx.push({
+            id: this.nextId('xslash'),
+            kind: 'cross_slash',
+            x: backlineTarget.x,
+            y: backlineTarget.y - 8,
+            angle: u.aimAngle,
+            radius: skill.radius,
+            color: skill.vfxColor,
+            life: 0.28,
+            maxLife: 0.28,
+          });
+
+          this.applySkillAreaDamage(
+            u,
+            backlineTarget.x,
+            backlineTarget.y,
+            skill.radius,
+            skill.damageMult,
+            skill.knockbackMult,
+            skill.statusTag
+          );
+          this.hitstopTimer = 0.04;
+          this.shakeIntensity = Math.min(11, this.shakeIntensity + 4.5);
+        }
+      }
+      u.weaponSwingAngle = progress < 0.5 ? -1.4 * u.facing : 1.8 * u.facing;
+      u.weaponThrust = progress >= 0.3 ? 16 : 0;
+    } else if (motion === 'fan_volley') {
+      // 4) 활/석궁: 무기 뒤로 당김(선딜) -> 부채꼴 5발 관통 화살 + 비행 적 추가 피해
+      u.weaponGlowActive = true;
+      if (progress < 0.42) {
+        u.weaponOffsetX = -11 * (progress / 0.42);
+        u.squashX = 0.9;
+        u.squashY = 1.1;
+      } else {
+        u.weaponOffsetX = 6;
+      }
+
+      if (!u.activeSkillTriggered && progress >= 0.42) {
+        u.activeSkillTriggered = true;
+        const arrows = 5;
+        const spread = 0.62;
+        const arrowLen = skill.radius;
+
+        for (let a = 0; a < arrows; a++) {
+          const offsetAngle = (a / (arrows - 1) - 0.5) * spread;
+          const angle = u.aimAngle + offsetAngle;
+          const tx = u.x + Math.cos(angle) * arrowLen;
+          const ty = u.y + Math.sin(angle) * arrowLen;
+          this.vfx.push({
+            id: this.nextId('farrow'),
+            kind: 'fan_arrow',
+            x: u.x,
+            y: u.y - 10,
+            targetX: tx,
+            targetY: ty,
+            angle,
+            radius: 16,
+            color: skill.vfxColor,
+            life: 0.24,
+            maxLife: 0.24,
+          });
+        }
+
+        // 부채꼴 전방 관통 판정 (비행 적 1.6배 추가 피해)
+        const candidates = this.grid.queryRadius(u.x, u.y, arrowLen, this.queryBuffer);
+        let hits = 0;
+        for (let i = 0; i < candidates.length; i++) {
+          const v = candidates[i];
+          if (v.state === 'dead' || v.isAlly === u.isAlly) continue;
+          const ang = Math.atan2(v.y - u.y, v.x - u.x);
+          const diff = Math.abs(Math.atan2(Math.sin(ang - u.aimAngle), Math.cos(ang - u.aimAngle)));
+          if (diff <= spread * 0.62) {
+            const antiAirMult = v.isFlying ? 1.6 : 1.0;
+            this.applyHitToVictim(
+              u,
+              v,
+              skill.damageMult * antiAirMult * u.skillPowerMult,
+              skill.knockbackMult,
+              skill.statusTag
+            );
+            hits++;
+          }
+        }
+        if (hits > 0) {
+          this.shakeIntensity = Math.min(10, this.shakeIntensity + 3.5);
+        }
+      }
+    } else if (motion === 'flame_storm') {
+      // 5) 화염 지팡이: 수직 들어 올림 발광 -> 목표 지점 원형 화염 폭풍 + 바닥 그을음 데칼
+      u.weaponGlowActive = true;
+      u.weaponOffsetY = -18 * Math.sin(progress * Math.PI);
+      u.weaponSwingAngle = 0;
+
+      if (!u.activeSkillTriggered && progress >= 0.48) {
+        u.activeSkillTriggered = true;
+        const dist = Math.min(u.range, 240);
+        const fx = Math.max(40, Math.min(this.config.arenaWidth - 40, u.x + Math.cos(u.aimAngle) * dist));
+        const fy = Math.max(40, Math.min(this.config.arenaHeight - 40, u.y + Math.sin(u.aimAngle) * dist));
+
+        this.vfx.push({
+          id: this.nextId('fstorm'),
+          kind: 'flame_storm',
+          x: fx,
+          y: fy,
+          angle: 0,
+          radius: skill.radius,
+          color: skill.vfxColor,
+          life: 0.48,
+          maxLife: 0.48,
+        });
+        this.newDecals.push({
+          id: this.nextId('fstorm_scorch'),
+          kind: 'scorch',
+          x: fx,
+          y: fy,
+          radius: skill.radius * 0.68,
+          rotation: Math.random() * Math.PI * 2,
+          color: 0x09090b,
+          alpha: 0.4,
+        });
+        this.applySkillAreaDamage(u, fx, fy, skill.radius, skill.damageMult, skill.knockbackMult, skill.statusTag);
+        this.hitstopTimer = 0.04;
+        this.shakeIntensity = Math.min(13, this.shakeIntensity + 7);
+      }
+    } else if (motion === 'frost_wave') {
+      // 6-A) 냉기 지팡이: 전방 부채꼴 서리 파동 + 빙결
+      u.weaponGlowActive = true;
+      u.weaponOffsetY = -10 * (1 - progress);
+      u.weaponThrust = progress >= 0.35 ? 14 : 0;
+
+      if (!u.activeSkillTriggered && progress >= 0.35) {
+        u.activeSkillTriggered = true;
+        this.vfx.push({
+          id: this.nextId('fwave'),
+          kind: 'frost_wave',
+          x: u.x,
+          y: u.y - 6,
+          angle: u.aimAngle,
+          radius: skill.radius,
+          color: skill.vfxColor,
+          life: 0.38,
+          maxLife: 0.38,
+        });
+        const centerX = u.x + Math.cos(u.aimAngle) * (skill.radius * 0.55);
+        const centerY = u.y + Math.sin(u.aimAngle) * (skill.radius * 0.55);
+        this.applySkillAreaDamage(
+          u,
+          centerX,
+          centerY,
+          skill.radius * 0.72,
+          skill.damageMult,
+          skill.knockbackMult,
+          skill.statusTag
+        );
+        this.shakeIntensity = Math.min(10, this.shakeIntensity + 4);
+      }
+    } else if (motion === 'holy_ring') {
+      // 6-B) 신성 홀: 아군 범위 치유·보호막 + 주변 적 정화
+      u.weaponGlowActive = true;
+      u.weaponOffsetY = -16 * Math.sin(progress * Math.PI);
+
+      if (!u.activeSkillTriggered && progress >= 0.4) {
+        u.activeSkillTriggered = true;
+        this.vfx.push({
+          id: this.nextId('hring'),
+          kind: 'holy_ring',
+          x: u.x,
+          y: u.y,
+          angle: 0,
+          radius: skill.radius,
+          color: skill.vfxColor,
+          life: 0.48,
+          maxLife: 0.48,
+        });
+
+        // 반경 내 아군 치유 + 보호막 부여
+        for (let i = 0; i < this.units.length; i++) {
+          const ally = this.units[i];
+          if (!ally.isAlly || ally.state === 'dead') continue;
+          const d = Math.hypot(ally.x - u.x, ally.y - u.y);
+          if (d <= skill.radius * 1.45) {
+            const heal = Math.round(ally.maxHp * 0.18 * u.skillPowerMult);
+            ally.hp = Math.min(ally.maxHp, ally.hp + heal);
+            ally.shieldHp = Math.min(120, ally.shieldHp + Math.round(40 * u.skillPowerMult));
+            this.pushThrottledCallout(`heal_${ally.id}`, 0.4, {
+              kind: 'damage',
+              x: ally.x,
+              y: ally.y - 26,
+              vy: -30,
+              text: `+${heal}`,
+              color: '#86efac',
+              isCrit: false,
+              life: 0.7,
+              maxLife: 0.7,
+            });
+          }
+        }
+
+        // 주변 적 정화 피해 + holy 태그
+        this.applySkillAreaDamage(
+          u,
+          u.x,
+          u.y,
+          skill.radius * 0.85,
+          skill.damageMult,
+          skill.knockbackMult,
+          skill.statusTag
+        );
+      }
+    }
+
+    if (u.activeSkillTimer <= 0) {
+      u.state = 'idle';
+      u.activeSkillMotion = null;
+      u.weaponOrbitRadius = 0;
+      u.weaponOffsetX = 0;
+      u.weaponOffsetY = 0;
+      u.weaponSwingAngle = 0;
+      u.weaponGlowActive = false;
+    }
+  }
+
+  private findBacklineEnemy(attacker: BattleUnit, maxRadius: number): BattleUnit | null {
+    const candidates = this.grid.queryRadius(attacker.x, attacker.y, maxRadius, this.queryBuffer);
+    let best: BattleUnit | null = null;
+    let bestScore = -Infinity;
+
+    for (let i = 0; i < candidates.length; i++) {
+      const e = candidates[i];
+      if (e.state === 'dead' || e.isAlly === attacker.isAlly) continue;
+      const dist = Math.hypot(e.x - attacker.x, e.y - attacker.y);
+      const rolePriority = e.classId === 'mage' || e.classId === 'archer' ? 300 : 0;
+      const score = rolePriority + dist;
+      if (score > bestScore) {
+        bestScore = score;
+        best = e;
+      }
+    }
+    return best;
+  }
+
+  private applySkillAreaDamage(
+    attacker: BattleUnit,
+    cx: number,
+    cy: number,
+    radius: number,
+    damageMult: number,
+    knockbackMult: number,
+    skillTag: StatusTag
+  ): number {
+    const candidates = this.grid.queryRadius(cx, cy, radius, this.queryBuffer);
+    let hitCount = 0;
+    for (let i = 0; i < candidates.length; i++) {
+      const victim = candidates[i];
+      if (victim.state === 'dead' || victim.isAlly === attacker.isAlly) continue;
+      this.applyHitToVictim(
+        attacker,
+        victim,
+        damageMult * attacker.skillPowerMult,
+        knockbackMult,
+        skillTag
+      );
+      hitCount++;
+    }
+    if (hitCount > 0 && attacker.isAlly && this.positiveSynergies.length > 0 && !this.activeCutin) {
+      const gainBonus = 1 + (this.config.chemiGainBonusPct ?? 0) / 100;
+      this.chemiGauge = Math.min(100, this.chemiGauge + (4.5 + Math.min(7, hitCount * 1.1)) * gainBonus);
+    }
+    return hitCount;
+  }
+
+  private applyHitToVictim(
+    attacker: BattleUnit,
+    victim: BattleUnit,
+    dmgMult: number,
+    kbMult: number,
+    explicitTag?: StatusTag
+  ): boolean {
+    // 민첩(AGI) 회피 체크
+    if (victim.isAlly && Math.random() < victim.evasion) {
+      this.pushThrottledCallout(`evade_${victim.id}`, 0.45, {
+        kind: 'damage',
+        x: victim.x,
+        y: victim.y - 24,
+        vy: -34,
+        text: '회피!',
+        color: '#bae6fd',
+        isCrit: false,
+        life: 0.5,
+        maxLife: 0.5,
+      });
+      return false;
+    }
+
+    const isCrit = Math.random() < attacker.critRate;
+    const variance = 0.9 + Math.random() * 0.2;
+    const berserkDmgMult =
+      attacker.combatTemperament === 'berserker' && attacker.hp < attacker.maxHp * 0.5 ? 1.25 : 1.0;
+
+    let reactionMult = 1.0;
+    const appliedTag = explicitTag ?? attacker.attackTags[0];
+
+    // 상태 태그 기반 COMBO / CLASH 판정
+    if (attacker.isAlly && appliedTag) {
+      if (victim.statusTag) {
+        const canHarmonize = this.canHarmonizeThermal(victim.statusSourceId ?? undefined, attacker.mercenaryId);
+        const rule = lookupReaction(victim.statusTag, appliedTag, canHarmonize);
+        if (rule) {
+          reactionMult =
+            rule.kind === 'combo'
+              ? 1 + (rule.damageMult - 1) * attacker.comboEfficiency
+              : rule.damageMult;
+          if (rule.kind === 'combo') this.comboCount += 1;
+          else this.clashCount += 1;
+
+          this.pushThrottledCallout(`rx_${attacker.id}_${rule.id}`, 0.65, {
+            kind: rule.kind,
+            x: victim.x,
+            y: victim.y - 36 - victim.z,
+            vy: -32,
+            text: rule.kind === 'combo' ? `★ ${rule.name}!` : `⚠ ${rule.name}`,
+            color: rule.calloutHex,
+            isCrit: rule.kind === 'combo',
+            life: 0.9,
+            maxLife: 0.9,
+          });
+
+          this.vfx.push({
+            id: this.nextId('rxvfx'),
+            kind: 'reaction_burst',
+            x: victim.x,
+            y: victim.y,
+            angle: 0,
+            radius: rule.kind === 'combo' ? 54 : 36,
+            color: rule.vfxColor,
+            life: 0.24,
+            maxLife: 0.24,
+          });
+
+          if (victim.statusSourceId && attacker.mercenaryId && victim.statusSourceId !== attacker.mercenaryId) {
+            this.recordRelationDelta(
+              victim.statusSourceId,
+              attacker.mercenaryId,
+              rule.relationDelta,
+              rule.kind === 'combo' ? `[${rule.name}] 연계 성공` : `[${rule.name}] 속성 상쇄`
+            );
+          }
+
+          if (rule.clearsStatus) {
+            victim.statusTag = TERRAINS[this.config.terrainId].ambientTag ?? null;
+            victim.statusTimer = victim.statusTag ? 999 : 0;
+            victim.statusSourceId = null;
+          }
+        }
+      } else {
+        victim.statusTag = appliedTag;
+        victim.statusTimer = 4.5;
+        victim.statusSourceId = attacker.mercenaryId ?? null;
+      }
+    }
+
+    const rawDmg = attacker.atk * dmgMult * berserkDmgMult * (isCrit ? 1.75 : 1.0) * variance * reactionMult;
+    let finalDmg = Math.max(2, Math.round(rawDmg - victim.def * 0.45));
+
+    // 보호막 우선 흡수
+    if (victim.shieldHp > 0) {
+      const absorbed = Math.min(victim.shieldHp, finalDmg);
+      victim.shieldHp -= absorbed;
+      finalDmg -= absorbed;
+    }
+
+    victim.hp -= finalDmg;
+    victim.hitFlashTimer = 0.11;
+    victim.squashX = 0.78;
+    victim.squashY = 1.24;
+
+    // 의지(WIL) 기반 빈사 생존 (1회)
+    if (victim.isAlly && victim.hp <= 0 && !victim.lastStandUsed && Math.random() < victim.lastStandChance) {
+      victim.lastStandUsed = true;
+      victim.hp = Math.max(1, Math.round(victim.maxHp * 0.12));
+      this.pushThrottledCallout(`ls_${victim.id}`, 2.0, {
+        kind: 'skill',
+        x: victim.x,
+        y: victim.y - 34,
+        vy: -24,
+        text: '🔥 불굴의 의지!',
+        color: '#fde047',
+        isCrit: true,
+        life: 0.9,
+        maxLife: 0.9,
+      });
+    }
+
+    const kAngle = Math.atan2(victim.y - attacker.y, victim.x - attacker.x);
+    const kbScale = (victim.isAlly ? 0.35 : 1.0) * kbMult;
+    victim.vx = Math.cos(kAngle) * attacker.knockbackPower * kbScale;
+    victim.vy = Math.sin(kAngle) * attacker.knockbackPower * kbScale;
+    victim.knockbackTimer = victim.isAlly ? 0.08 : Math.min(0.32, 0.19 * kbMult);
+
+    if (finalDmg > 0) {
+      this.pushThrottledCallout(
+        victim.isAlly ? `dmg_ally_${victim.id}` : `dmg_zone_${Math.floor(victim.x / 60)}_${Math.floor(victim.y / 60)}`,
+        this.config.enemyCount >= 60 ? 0.14 : 0.02,
+        {
+          kind: 'damage',
+          x: victim.x + (Math.random() - 0.5) * 16,
+          y: victim.y - 22 - victim.z,
+          vy: -44,
+          text: isCrit ? `${finalDmg}!` : `${finalDmg}`,
+          color: victim.isAlly ? '#f87171' : isCrit ? '#fde047' : '#ffffff',
+          isCrit,
+          life: 0.58,
+          maxLife: 0.58,
+        }
+      );
+    }
+
+    if (victim.hp <= 0) {
+      this.handleUnitDeath(victim, attacker);
+    }
+
+    return isCrit;
+  }
+
   private handleAllyBump(a: BattleUnit, b: BattleUnit): void {
     if (!a.mercenaryId || !b.mercenaryId) return;
-    // 이미 절친/연인이면 호흡이 맞아 자충우돌하지 않음
     const bonded = this.relationships.some(
       (r) =>
         (r.type === 'lover' || r.type === 'best_friend') &&
@@ -555,7 +1241,6 @@ export class BattleSimulator {
           (r.sourceId === b.mercenaryId && r.targetId === a.mercenaryId))
     );
 
-    // 원수거나 첫 합류 초기(전투 초반 10초)에 확률적으로 부딪힘
     if (!isNemesis && (this.elapsedSeconds > 12 || Math.random() > 0.25)) return;
 
     this.bumpCooldown = 4.2;
@@ -606,7 +1291,7 @@ export class BattleSimulator {
       ? attacker.y + Math.sin(attacker.aimAngle) * Math.min(attacker.range, 210)
       : attacker.y + Math.sin(attacker.aimAngle) * (attacker.range * 0.65);
 
-    if (attacker.classId === 'mage') {
+    if (attacker.weaponStyle.includes('staff') || attacker.classId === 'mage') {
       this.vfx.push({
         id: this.nextId('vfx'),
         kind: 'shockwave',
@@ -618,17 +1303,19 @@ export class BattleSimulator {
         life: 0.28,
         maxLife: 0.28,
       });
-      this.newDecals.push({
-        id: this.nextId('decal'),
-        kind: 'scorch',
-        x: hitCenterX,
-        y: hitCenterY,
-        radius: attacker.cleaveRadius * 0.6,
-        rotation: Math.random() * Math.PI * 2,
-        color: 0x111111,
-        alpha: 0.34,
-      });
-    } else if (attacker.classId === 'archer') {
+      if (attacker.weaponStyle === 'fire_staff') {
+        this.newDecals.push({
+          id: this.nextId('decal'),
+          kind: 'scorch',
+          x: hitCenterX,
+          y: hitCenterY,
+          radius: attacker.cleaveRadius * 0.52,
+          rotation: Math.random() * Math.PI * 2,
+          color: 0x111111,
+          alpha: 0.3,
+        });
+      }
+    } else if (attacker.weaponStyle === 'bow' || attacker.weaponStyle === 'crossbow' || attacker.classId === 'archer') {
       this.vfx.push({
         id: this.nextId('vfx'),
         kind: 'projectile',
@@ -674,104 +1361,7 @@ export class BattleSimulator {
       const victim = hitCandidates[i];
       if (victim.state === 'dead' || victim.isAlly === attacker.isAlly) continue;
 
-      const isCrit = Math.random() < attacker.critRate;
-      const variance = 0.9 + Math.random() * 0.2;
-      let reactionMult = 1.0;
-
-      // 상태 태그 기반 COMBO / CLASH 판정
-      if (attacker.isAlly && attacker.attackTags.length > 0) {
-        const appliedTag = attacker.attackTags[0];
-        if (victim.statusTag) {
-          const canHarmonize = this.canHarmonizeThermal(victim.statusSourceId ?? undefined, attacker.mercenaryId);
-          const rule = lookupReaction(victim.statusTag, appliedTag, canHarmonize);
-          if (rule) {
-            reactionMult = rule.damageMult;
-            if (rule.kind === 'combo') this.comboCount += 1;
-            else this.clashCount += 1;
-
-            // 대규모 난전 쓰로틀링: 용병/반응 키 단위로 0.65초에 1회만 팝업
-            this.pushThrottledCallout(`rx_${attacker.id}_${rule.id}`, 0.65, {
-              kind: rule.kind,
-              x: victim.x,
-              y: victim.y - 36 - victim.z,
-              vy: -32,
-              text: rule.kind === 'combo' ? `★ ${rule.name}!` : `⚠ ${rule.name}`,
-              color: rule.calloutHex,
-              isCrit: rule.kind === 'combo',
-              life: 0.9,
-              maxLife: 0.9,
-            });
-
-            this.vfx.push({
-              id: this.nextId('rxvfx'),
-              kind: 'reaction_burst',
-              x: victim.x,
-              y: victim.y,
-              angle: 0,
-              radius: rule.kind === 'combo' ? 54 : 36,
-              color: rule.vfxColor,
-              life: 0.24,
-              maxLife: 0.24,
-            });
-
-            if (victim.statusSourceId && attacker.mercenaryId && victim.statusSourceId !== attacker.mercenaryId) {
-              this.recordRelationDelta(
-                victim.statusSourceId,
-                attacker.mercenaryId,
-                rule.relationDelta,
-                rule.kind === 'combo' ? `[${rule.name}] 연계 성공` : `[${rule.name}] 속성 상쇄`
-              );
-            }
-
-            if (rule.clearsStatus) {
-              victim.statusTag = TERRAINS[this.config.terrainId].ambientTag ?? null;
-              victim.statusTimer = victim.statusTag ? 999 : 0;
-              victim.statusSourceId = null;
-            }
-          }
-        } else {
-          // 선행 상태 태그 부여
-          victim.statusTag = appliedTag;
-          victim.statusTimer = 4.5;
-          victim.statusSourceId = attacker.mercenaryId ?? null;
-        }
-      }
-
-      const rawDmg = attacker.atk * (isCrit ? 1.75 : 1.0) * variance * reactionMult;
-      const finalDmg = Math.max(2, Math.round(rawDmg - victim.def * 0.45));
-
-      victim.hp -= finalDmg;
-      victim.hitFlashTimer = 0.11;
-      victim.squashX = 0.78;
-      victim.squashY = 1.24;
-
-      const kAngle = Math.atan2(victim.y - attacker.y, victim.x - attacker.x);
-      const kbScale = victim.isAlly ? 0.35 : 1.0;
-      victim.vx = Math.cos(kAngle) * attacker.knockbackPower * kbScale;
-      victim.vy = Math.sin(kAngle) * attacker.knockbackPower * kbScale;
-      victim.knockbackTimer = victim.isAlly ? 0.08 : 0.19;
-
-      // 데미지 플로팅 텍스트
-      this.pushThrottledCallout(
-        victim.isAlly ? `dmg_ally_${victim.id}` : `dmg_zone_${Math.floor(victim.x / 60)}_${Math.floor(victim.y / 60)}`,
-        this.config.enemyCount >= 60 ? 0.14 : 0.02,
-        {
-          kind: 'damage',
-          x: victim.x + (Math.random() - 0.5) * 16,
-          y: victim.y - 22 - victim.z,
-          vy: -44,
-          text: isCrit ? `${finalDmg}!` : `${finalDmg}`,
-          color: victim.isAlly ? '#f87171' : isCrit ? '#fde047' : '#ffffff',
-          isCrit,
-          life: 0.58,
-          maxLife: 0.58,
-        }
-      );
-
-      if (victim.hp <= 0) {
-        this.handleUnitDeath(victim, attacker);
-      }
-
+      const isCrit = this.applyHitToVictim(attacker, victim, 1.0, 1.0);
       hitCount++;
       if (isCrit) hadCrit = true;
       if (attacker.classId === 'archer' && hitCount >= 2) break;
@@ -783,7 +1373,8 @@ export class BattleSimulator {
         this.shakeIntensity = Math.min(11, this.shakeIntensity + (hitCount >= 4 ? 6.5 : 3.5));
       }
       if (this.positiveSynergies.length > 0 && !this.activeCutin) {
-        this.chemiGauge = Math.min(100, this.chemiGauge + 3.4 + Math.min(6, hitCount * 1.1));
+        const gainBonus = 1 + (this.config.chemiGainBonusPct ?? 0) / 100;
+        this.chemiGauge = Math.min(100, this.chemiGauge + (3.2 + Math.min(6, hitCount * 1.1)) * gainBonus);
       }
     }
   }
@@ -939,7 +1530,6 @@ export class BattleSimulator {
         const injuryAdd = a.state === 'dead' ? 42 : lostRatio > 0.55 ? Math.round(lostRatio * 28) : 0;
         allyInjuryMap[a.mercenaryId] = injuryAdd;
 
-        // 큰 부상을 입었거나 패배 시 적대 세력/네임드 원한 생성
         if ((injuryAdd >= 20 || !victory) && this.config.factionName) {
           grudgeEvents.push({
             mercId: a.mercenaryId,
@@ -957,7 +1547,6 @@ export class BattleSimulator {
       maxHpSum += a.maxHp;
     }
 
-    // 승리 시 함께 싸운 동료 간 기본 전우애 소폭 상승
     if (victory && allies.length >= 2) {
       const a0 = allies[0].mercenaryId;
       const a1 = allies[1].mercenaryId;
@@ -979,6 +1568,7 @@ export class BattleSimulator {
       comboCount: this.comboCount,
       clashCount: this.clashCount,
       bumpCount: this.bumpCount,
+      weaponSkillCount: this.weaponSkillCount,
       remainingHpPct: maxHpSum > 0 ? Math.round((hpSum / maxHpSum) * 100) : 0,
       allyKillMap,
       allyInjuryMap,
@@ -1008,6 +1598,7 @@ export class BattleSimulator {
       chemiGauge: Math.round(this.chemiGauge),
       comboCount: this.comboCount,
       clashCount: this.clashCount,
+      weaponSkillCount: this.weaponSkillCount,
       isSlowMo: this.slowMoTimer > 0,
       activeCutin: this.activeCutin,
       cameraZoom: Number(this.currentZoom.toFixed(2)),

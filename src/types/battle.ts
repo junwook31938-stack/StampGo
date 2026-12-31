@@ -1,6 +1,16 @@
-import type { ClassId, RaceId, RelationType, StatusTag, TerrainId, WeaponStyle } from './game';
+import type {
+  ClassId,
+  CombatTemperament,
+  RaceId,
+  RelationType,
+  StatusTag,
+  TerrainId,
+  WeaponSkillDef,
+  WeaponSkillMotion,
+  WeaponStyle,
+} from './game';
 
-export type UnitAnimState = 'idle' | 'move' | 'windup' | 'strike' | 'recover' | 'dead';
+export type UnitAnimState = 'idle' | 'move' | 'windup' | 'strike' | 'recover' | 'skill' | 'dead';
 
 export interface BattleUnit {
   id: string;
@@ -9,10 +19,29 @@ export interface BattleUnit {
   isAlly: boolean;
   raceId?: RaceId;
   classId: ClassId;
+  combatTemperament?: CombatTemperament;
   weaponStyle: WeaponStyle;
   weaponColor: number;
   weaponGlowColor?: number;
   isHeirloomWeapon: boolean;
+  weaponSkill?: WeaponSkillDef;
+  weaponSkillCooldown: number;
+  weaponSkillInterval: number;
+  skillPowerMult: number;
+  comboEfficiency: number;
+  evasion: number;
+  lastStandChance: number;
+  lastStandUsed: boolean;
+  shieldHp: number;
+  activeSkillMotion: WeaponSkillMotion | null;
+  activeSkillTimer: number;
+  activeSkillDuration: number;
+  activeSkillTriggered: boolean;
+  weaponOrbitAngle: number;
+  weaponOrbitRadius: number;
+  weaponOffsetX: number;
+  weaponOffsetY: number;
+  weaponGlowActive: boolean;
   attackTags: StatusTag[];
   statusTag: StatusTag | null;
   statusTimer: number;
@@ -78,7 +107,20 @@ export interface FloorDecal {
 
 export interface SlashVfx {
   id: string;
-  kind: 'crescent' | 'shockwave' | 'projectile' | 'chemi_wipe' | 'reaction_burst';
+  kind:
+    | 'crescent'
+    | 'shockwave'
+    | 'projectile'
+    | 'chemi_wipe'
+    | 'reaction_burst'
+    | 'whirlwind'
+    | 'earthshatter'
+    | 'cross_slash'
+    | 'afterimage'
+    | 'fan_arrow'
+    | 'flame_storm'
+    | 'frost_wave'
+    | 'holy_ring';
   x: number;
   y: number;
   targetX?: number;
@@ -92,7 +134,7 @@ export interface SlashVfx {
 
 export interface FloatingCallout {
   id: string;
-  kind: 'damage' | 'combo' | 'clash' | 'bump';
+  kind: 'damage' | 'combo' | 'clash' | 'bump' | 'skill';
   x: number;
   y: number;
   vy: number;
@@ -123,6 +165,8 @@ export interface BattleConfig {
   enemyArchetype: 'goblin' | 'bandit' | 'orc_raider' | 'undead_horde' | 'demon_swarm';
   factionName?: string;
   namedBoss?: string;
+  weaponAtkBonusPct?: number;
+  chemiGainBonusPct?: number;
   scaleOverride?: 'skirmish' | 'horde';
 }
 
@@ -154,6 +198,7 @@ export interface BattleResult {
   comboCount: number;
   clashCount: number;
   bumpCount: number;
+  weaponSkillCount: number;
   remainingHpPct: number;
   allyKillMap: Record<string, number>;
   allyInjuryMap: Record<string, number>;
@@ -172,6 +217,7 @@ export interface BattleHudSnapshot {
   chemiGauge: number;
   comboCount: number;
   clashCount: number;
+  weaponSkillCount: number;
   isSlowMo: boolean;
   activeCutin: ChemiCutinEvent | null;
   cameraZoom: number;

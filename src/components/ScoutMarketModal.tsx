@@ -1,8 +1,11 @@
 import { useState } from 'react';
-import { Lock, UserPlus, X } from 'lucide-react';
+import { Lock, Sparkles, UserPlus, X } from 'lucide-react';
 import { CLASSES } from '../data/classes';
 import { RACES } from '../data/races';
-import { TRAIT_LABELS, useGameStore } from '../store/useGameStore';
+import { COMBAT_TEMPERAMENTS, LOUNGE_HABITS, QUIRKS } from '../data/traits';
+import { WEAPONS } from '../data/weapons';
+import { useGameStore } from '../store/useGameStore';
+import { CharacterAvatar } from './CharacterAvatar';
 
 export function ScoutMarketModal() {
   const { modal, scoutCandidates, gold, setModal, hireScout } = useGameStore();
@@ -64,29 +67,55 @@ export function ScoutMarketModal() {
                 scoutCandidates.map((cand) => {
                   const race = RACES[cand.raceId];
                   const cls = CLASSES[cand.classId];
+                  const weapon = WEAPONS[cand.weaponId] ?? WEAPONS[cls.defaultWeaponId];
+
                   return (
                     <div
                       key={cand.id}
                       className="parchment-card flex flex-col justify-between gap-3 rounded-2xl p-4"
                     >
-                      <div>
+                      <div className="space-y-2">
                         <div className="flex items-center gap-2.5">
-                          <div
-                            className="flex h-11 w-11 items-center justify-center rounded-full border-2 border-[#0b0806] text-sm font-black text-stone-950"
-                            style={{ backgroundColor: race.bodyHex }}
-                          >
-                            {cand.name[0]}
-                          </div>
+                          <CharacterAvatar
+                            raceId={cand.raceId}
+                            classId={cand.classId}
+                            name={cand.name}
+                            size="sm"
+                            shape="circle"
+                          />
                           <div>
                             <div className="text-sm font-black">{cand.name}</div>
-                            <div className="text-[11px] text-stone-700">
+                            <div className="text-[11px] font-bold text-stone-700">
                               Lv.{cand.level} {race.name} {cls.name}
                             </div>
                           </div>
                         </div>
-                        <p className="mt-2 text-xs italic text-stone-700">“{cand.epithet}”</p>
-                        <div className="mt-1.5 text-[11px] font-bold text-stone-800">
-                          성격: {TRAIT_LABELS[cand.trait].name}
+
+                        <p className="text-xs italic text-stone-700">“{cand.epithet}”</p>
+
+                        {/* 3~4슬롯 성격 태그 */}
+                        <div className="flex flex-wrap gap-1 text-[10px] font-black">
+                          <span className="rounded bg-rose-600 px-1.5 py-0.5 text-white">
+                            {COMBAT_TEMPERAMENTS[cand.personality.combatTemperament].name}
+                          </span>
+                          <span className="rounded bg-sky-600 px-1.5 py-0.5 text-white">
+                            {LOUNGE_HABITS[cand.personality.loungeHabit].name}
+                          </span>
+                          {cand.personality.quirks.map((q) => (
+                            <span key={q} className="rounded bg-emerald-700 px-1.5 py-0.5 text-white">
+                              {QUIRKS[q].name}
+                            </span>
+                          ))}
+                        </div>
+
+                        {/* 무기 & 스킬 요약 */}
+                        <div className="rounded-lg border border-[#a98a5b] bg-[#f7ecd5] px-2 py-1.5 text-[10px]">
+                          <div className="font-black text-[#2a1a0e]">{weapon.name}</div>
+                          <div className="flex items-center gap-1 font-bold text-amber-900">
+                            <Sparkles className="h-3 w-3" />
+                            {weapon.weaponSkill.name} ({weapon.weaponSkill.cooldown}s ·{' '}
+                            {weapon.weaponSkill.statusTagLabel})
+                          </div>
                         </div>
                       </div>
 

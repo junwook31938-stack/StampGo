@@ -1,123 +1,279 @@
-import { Beer, Crown, Flame, Shield, Skull, Star, Sword, Swords, Zap } from 'lucide-react';
+import { useState } from 'react';
+import { Crown, Flame, Skull, Sparkles, Star, Sword } from 'lucide-react';
 import { CLASSES } from '../data/classes';
 import { RACES } from '../data/races';
-import { WEAPONS } from '../data/weapons';
-import { computeMercenaryStats } from '../engine/readinessSeal';
-import { TRAIT_LABELS, useGameStore } from '../store/useGameStore';
+import { COMBAT_TEMPERAMENTS, LOUNGE_HABITS, QUIRKS, STAT_META } from '../data/traits';
+import { WEAPONS, WEAPON_LIST } from '../data/weapons';
+import { useGameStore } from '../store/useGameStore';
 import { CharacterAvatar } from './CharacterAvatar';
 
 /**
- * 시안 7 기반 레이아웃 (ROSTER):
- * - 좌측: 왕관·별 리본 영웅 양피지 카드 (대형 초상화 + 4스탯 바 + 성격 뱃지 + 황금 유품 배너)
- * - 우측 상단: 아군 관계 2x2 원형 초상화 + 어두운 적대 세력/네임드 원한 패널
- * - 우측 하단: 두루마리 턴별 연대기 타임라인 (점선 + 턴 원형 배지 + 이벤트 요약)
- * - 하단: 전체 로스터 전환 스트립
+ * ROSTER 화면 (고도화):
+ * - 좌측 상세 패널: 성격 3~4슬롯 카테고리별 색상 뱃지 + 호버 효과 툴팁
+ * - 스탯 영역: 2열×4행 컴팩트 그리드 (전투 4종 / 운영·유틸 4종 구분 헤더 + 수치 + 바 그래프)
+ * - 무기 카드: [무기 스킬명 · 쿨타임 · 상태 태그] 표시 및 빠른 교체
  */
 export function MercenaryChronicle() {
-  const { roster, relationships, selectedRosterMercId, selectRosterMerc } = useGameStore();
+  const { roster, relationships, selectedRosterMercId, selectRosterMerc, equipWeapon } =
+    useGameStore();
+
+  const [hoveredTooltip, setHoveredTooltip] = useState<{ title: string; desc: string } | null>(null);
 
   const merc = roster.find((m) => m.id === selectedRosterMercId) ?? roster[0];
   const race = RACES[merc.raceId];
   const cls = CLASSES[merc.classId];
   const weapon = WEAPONS[merc.weaponId] ?? WEAPONS[cls.defaultWeaponId];
-  const stats = computeMercenaryStats(merc, 'forest');
 
   const mercRelations = relationships.filter(
     (r) => r.sourceId === merc.id || r.targetId === merc.id
   );
 
+  const combatTemp = COMBAT_TEMPERAMENTS[merc.personality.combatTemperament];
+  const loungeHabit = LOUNGE_HABITS[merc.personality.loungeHabit];
+  const quirkList = merc.personality.quirks.map((q) => ({ id: q, meta: QUIRKS[q] }));
+
+  const combatStats = STAT_META.filter((s) => s.group === 'combat');
+  const utilityStats = STAT_META.filter((s) => s.group === 'utility');
+
   return (
     <div className="mx-auto flex max-w-7xl flex-col gap-3">
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
-        {/* 좌측 4컬럼: 영웅 대형 양피지 카드 (시안 7 좌측) */}
-        <section className="wood-frame rounded-2xl p-2.5 lg:col-span-4">
-          <div className="parchment-board relative flex h-full flex-col items-center justify-between gap-3 rounded-xl p-4">
-            {/* 상단 왕관 + 별 리본 */}
-            <div className="flex flex-col items-center">
-              <Crown className="h-6 w-6 fill-amber-400 text-[#160d07]" />
-              <div className="ribbon-banner -mt-1 flex items-center gap-0.5 rounded-lg px-4 py-0.5">
-                {Array.from({ length: Math.min(5, merc.level + 2) }).map((_, i) => (
-                  <Star key={i} className="h-4 w-4 fill-amber-400 text-[#160d07]" />
-                ))}
+        {/* 좌측 5컬럼: 영웅 대형 양피지 카드 (성격 3~4슬롯 + 8대 스탯 2열x4행 + 무기 스킬 카드) */}
+        <section className="wood-frame rounded-2xl p-2.5 lg:col-span-5">
+          <div className="parchment-board relative flex h-full flex-col justify-between gap-3 rounded-xl p-4">
+            {/* 상단 프로필 헤더 */}
+            <div className="flex items-center gap-3">
+              <div className="relative flex flex-col items-center">
+                <Crown className="-mb-1.5 z-10 h-5 w-5 fill-amber-400 text-[#160d07]" />
+                <CharacterAvatar
+                  raceId={merc.raceId}
+                  classId={merc.classId}
+                  name={merc.name}
+                  size="lg"
+                />
+                <div className="ribbon-banner -mt-2 z-10 flex items-center gap-0.5 rounded-md px-2 py-0.5">
+                  {Array.from({ length: Math.min(5, merc.level + 1) }).map((_, i) => (
+                    <Star key={i} className="h-3 w-3 fill-amber-400 text-[#160d07]" />
+                  ))}
+                </div>
               </div>
-            </div>
 
-            {/* 대형 초상화 */}
-            <div className="flex flex-col items-center">
-              <CharacterAvatar
-                raceId={merc.raceId}
-                classId={merc.classId}
-                name={merc.name}
-                size="xl"
-              />
-              <h1 className="mt-2 text-lg font-black">{merc.name}</h1>
-              <p className="text-xs font-bold text-stone-700">
-                Lv.{merc.level} {race.name} {cls.name} · “{merc.epithet}”
-              </p>
-            </div>
-
-            {/* 4대 스탯 바 (방어/공격/속도/투지) */}
-            <div className="grid w-full grid-cols-2 gap-2 text-[11px] font-black">
-              <div className="flex items-center gap-1.5">
-                <Shield className="h-4 w-4 shrink-0 text-sky-700" />
-                <div className="h-2.5 flex-1 overflow-hidden rounded-full border-2 border-[#160d07] bg-stone-800">
-                  <div className="h-full bg-sky-500" style={{ width: `${Math.min(100, stats.def * 4)}%` }} />
+              <div className="min-w-0 flex-1 space-y-1">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <h1 className="text-lg font-black text-[#22140a]">{merc.name}</h1>
+                  <span className="rounded bg-[#2a1c12] px-1.5 py-0.5 font-mono text-[10px] font-black text-amber-200">
+                    Lv.{merc.level}
+                  </span>
+                  {merc.staffRole && (
+                    <span className="rounded bg-emerald-800 px-1.5 py-0.5 text-[10px] font-black text-emerald-100">
+                      스태프 근무
+                    </span>
+                  )}
                 </div>
-              </div>
-              <div className="flex items-center gap-1.5">
-                <Swords className="h-4 w-4 shrink-0 text-rose-700" />
-                <div className="h-2.5 flex-1 overflow-hidden rounded-full border-2 border-[#160d07] bg-stone-800">
-                  <div className="h-full bg-rose-500" style={{ width: `${Math.min(100, stats.atk * 1.4)}%` }} />
-                </div>
-              </div>
-              <div className="flex items-center gap-1.5">
-                <Zap className="h-4 w-4 shrink-0 text-amber-600" />
-                <div className="h-2.5 flex-1 overflow-hidden rounded-full border-2 border-[#160d07] bg-stone-800">
-                  <div className="h-full bg-orange-500" style={{ width: `${Math.min(100, stats.spd * 0.6)}%` }} />
-                </div>
-              </div>
-              <div className="flex items-center gap-1.5">
-                <Flame className="h-4 w-4 shrink-0 text-orange-600" />
-                <div className="h-2.5 flex-1 overflow-hidden rounded-full border-2 border-[#160d07] bg-stone-800">
-                  <div className="h-full bg-amber-400" style={{ width: `${Math.max(12, 100 - merc.fatigue)}%` }} />
+                <p className="text-xs font-bold text-stone-700">
+                  {race.name} {cls.name} · “{merc.epithet}”
+                </p>
+                <div className="flex flex-wrap gap-2 text-[11px] font-bold text-stone-700">
+                  <span>참전 {merc.battles}회</span>
+                  <span>·</span>
+                  <span>{merc.kills}처치</span>
+                  <span>·</span>
+                  <span>피로 {merc.fatigue}%</span>
+                  {merc.injury > 0 && <span className="text-rose-700">· 부상 {merc.injury}%</span>}
                 </div>
               </div>
             </div>
 
-            {/* 성격 & 전적 원형 배지 */}
-            <div className="flex items-center gap-3 text-xs font-black">
-              <span className="inline-flex items-center gap-1 rounded-full border-2 border-[#160d07] bg-[#dec699] px-3 py-1">
-                <Beer className="h-3.5 w-3.5 text-amber-800" />
-                {TRAIT_LABELS[merc.trait].name}
-              </span>
-              <span className="inline-flex items-center gap-1 rounded-full border-2 border-[#160d07] bg-[#dec699] px-3 py-1">
-                참전 {merc.battles} · {merc.kills}처치
-              </span>
+            {/* 성격 3~4슬롯 태그 영역 (카테고리별 색상 뱃지 + 호버 툴팁) */}
+            <div className="relative rounded-xl border-2 border-[#bfa170] bg-[#f7ecd5] p-2.5">
+              <div className="mb-1.5 flex items-center justify-between text-[10px] font-black text-[#634624]">
+                <span>성격 · 특성 ({2 + quirkList.length}슬롯)</span>
+                <span className="font-normal opacity-80">호버하여 효과 확인</span>
+              </div>
+
+              <div className="flex flex-wrap gap-1.5">
+                {/* 전투 기질 (붉은/주황 계열) */}
+                <span
+                  onMouseEnter={() =>
+                    setHoveredTooltip({
+                      title: `[전투 기질] ${combatTemp.name}`,
+                      desc: `${combatTemp.shortDesc} — ${combatTemp.detail}`,
+                    })
+                  }
+                  onMouseLeave={() => setHoveredTooltip(null)}
+                  className="cursor-help rounded-lg border-2 border-[#160d07] bg-rose-600 px-2.5 py-1 text-[11px] font-black text-white shadow-sm"
+                >
+                  ⚔ {combatTemp.name}
+                </span>
+
+                {/* 길드 습관 (하늘/청록 계열) */}
+                <span
+                  onMouseEnter={() =>
+                    setHoveredTooltip({
+                      title: `[길드 습관] ${loungeHabit.name}`,
+                      desc: `${loungeHabit.shortDesc} — ${loungeHabit.detail}`,
+                    })
+                  }
+                  onMouseLeave={() => setHoveredTooltip(null)}
+                  className="cursor-help rounded-lg border-2 border-[#160d07] bg-sky-600 px-2.5 py-1 text-[11px] font-black text-white shadow-sm"
+                >
+                  🏠 {loungeHabit.name}
+                </span>
+
+                {/* 특수 적성 1~2개 (보라/에메랄드 계열) */}
+                {quirkList.map(({ id, meta }) => {
+                  const isNegative = id === 'altitude_sickness' || id === 'heirloom_refusal';
+                  return (
+                    <span
+                      key={id}
+                      onMouseEnter={() =>
+                        setHoveredTooltip({
+                          title: `[특수 적성] ${meta.name}`,
+                          desc: `${meta.shortDesc} — ${meta.detail}`,
+                        })
+                      }
+                      onMouseLeave={() => setHoveredTooltip(null)}
+                      className={`cursor-help rounded-lg border-2 border-[#160d07] px-2.5 py-1 text-[11px] font-black text-white shadow-sm ${
+                        isNegative ? 'bg-amber-700' : 'bg-emerald-700'
+                      }`}
+                    >
+                      ✦ {meta.name}
+                    </span>
+                  );
+                })}
+              </div>
+
+              {/* 호버 효과 툴팁 박스 */}
+              {hoveredTooltip && (
+                <div className="mt-2 rounded-lg border-2 border-[#160d07] bg-[#21150d] px-2.5 py-1.5 text-[11px] text-amber-100 shadow-lg">
+                  <div className="font-black text-amber-300">{hoveredTooltip.title}</div>
+                  <div className="mt-0.5 text-[10px] leading-snug text-stone-200">
+                    {hoveredTooltip.desc}
+                  </div>
+                </div>
+              )}
             </div>
 
-            {/* 하단 황금 테두리 장착 유품 배너 (1G/2G/3G+) */}
-            <div className="relative w-full rounded-xl border-[3px] border-[#160d07] bg-gradient-to-r from-[#5a3b18] via-[#7c5323] to-[#5a3b18] p-3 text-amber-100 shadow-inner">
-              <div className="flex items-center justify-between">
+            {/* 8대 스탯 2열×4행 컴팩트 그리드 (전투 4종 / 운영·유틸 4종 구분) */}
+            <div className="grid grid-cols-2 gap-3 rounded-xl border-2 border-[#bfa170] bg-[#f5e7c9] p-3">
+              {/* 좌열: 전투 4종 */}
+              <div className="space-y-1.5">
+                <div className="border-b border-[#b99966] pb-0.5 text-[10px] font-black tracking-wider text-rose-900">
+                  전투 스탯 (4)
+                </div>
+                {combatStats.map((st) => {
+                  const val = merc.stats[st.key];
+                  return (
+                    <div
+                      key={st.key}
+                      title={`${st.label}(${st.code}): ${st.desc}`}
+                      className="space-y-0.5"
+                    >
+                      <div className="flex items-center justify-between text-[11px] font-black">
+                        <span>
+                          <span className="font-mono text-[10px] text-stone-600">{st.code}</span>{' '}
+                          {st.label}
+                        </span>
+                        <span className="font-mono text-xs">{val}</span>
+                      </div>
+                      <div className="h-2 w-full overflow-hidden rounded-full border border-[#160d07] bg-stone-800">
+                        <div
+                          className={`h-full ${st.barColor}`}
+                          style={{ width: `${Math.min(100, val)}%` }}
+                        />
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+
+              {/* 우열: 운영·유틸 4종 */}
+              <div className="space-y-1.5 border-l border-dashed border-[#b99966] pl-3">
+                <div className="border-b border-[#b99966] pb-0.5 text-[10px] font-black tracking-wider text-sky-900">
+                  운영 · 유틸 (4)
+                </div>
+                {utilityStats.map((st) => {
+                  const val = merc.stats[st.key];
+                  return (
+                    <div
+                      key={st.key}
+                      title={`${st.label}(${st.code}): ${st.desc}`}
+                      className="space-y-0.5"
+                    >
+                      <div className="flex items-center justify-between text-[11px] font-black">
+                        <span>
+                          <span className="font-mono text-[10px] text-stone-600">{st.code}</span>{' '}
+                          {st.label}
+                        </span>
+                        <span className="font-mono text-xs">{val}</span>
+                      </div>
+                      <div className="h-2 w-full overflow-hidden rounded-full border border-[#160d07] bg-stone-800">
+                        <div
+                          className={`h-full ${st.barColor}`}
+                          style={{ width: `${Math.min(100, val)}%` }}
+                        />
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* 하단 장착 무기 / 유품 & 무기 고유 스킬 배너 */}
+            <div className="relative w-full space-y-2 rounded-xl border-[3px] border-[#160d07] bg-gradient-to-r from-[#4b3114] via-[#6b461d] to-[#4b3114] p-3 text-amber-100 shadow-inner">
+              <div className="flex items-center justify-between gap-2">
                 <span className="flex items-center gap-1.5 text-xs font-black text-amber-200">
                   <Sword className="h-4 w-4 text-amber-300" />
                   {weapon.name}
                 </span>
-                {weapon.isHeirloom && (
-                  <span className="rounded-md border border-[#160d07] bg-amber-300 px-2 py-0.5 text-[10px] font-black text-[#1c1108]">
-                    {weapon.generation >= 3 ? '3G+' : `${weapon.generation}G`}
+                <div className="flex items-center gap-1">
+                  <span className="rounded bg-black/45 px-1.5 py-0.5 text-[10px] font-bold text-stone-200">
+                    {weapon.groupLabel}
                   </span>
+                  {weapon.isHeirloom && (
+                    <span className="rounded-md border border-[#160d07] bg-amber-300 px-1.5 py-0.5 text-[10px] font-black text-[#1c1108]">
+                      {weapon.generation >= 3 ? '3G+' : `${weapon.generation}G`}
+                    </span>
+                  )}
+                </div>
+              </div>
+
+              {/* 무기 고유 액티브 스킬 요약 배지 */}
+              <div
+                title={weapon.weaponSkill.description}
+                className="flex flex-wrap items-center justify-between gap-1 rounded-lg border border-amber-500/40 bg-black/35 px-2.5 py-1.5 text-[11px]"
+              >
+                <span className="flex items-center gap-1 font-black text-amber-300">
+                  <Sparkles className="h-3.5 w-3.5" />
+                  [{weapon.weaponSkill.name} · {weapon.weaponSkill.cooldown}s · {weapon.weaponSkill.statusTagLabel}]
+                </span>
+              </div>
+
+              <div className="flex items-center justify-between gap-2">
+                <p className="line-clamp-1 text-[10px] text-amber-100/80">
+                  {weapon.weaponSkill.description}
+                </p>
+                {!merc.expeditionId && (
+                  <select
+                    value={merc.weaponId}
+                    onChange={(e) => equipWeapon(merc.id, e.target.value)}
+                    className="shrink-0 rounded-md border border-amber-400/50 bg-[#1e130b] px-1.5 py-0.5 text-[10px] font-bold text-amber-100"
+                    title="무기 즉시 교체"
+                  >
+                    {WEAPON_LIST.map((w) => (
+                      <option key={w.id} value={w.id}>
+                        {w.name} ({w.weaponSkill.name})
+                      </option>
+                    ))}
+                  </select>
                 )}
               </div>
-              <p className="mt-1 text-[10px] text-amber-100/85">
-                {weapon.lineageNote ?? weapon.description}
-              </p>
             </div>
           </div>
         </section>
 
-        {/* 우측 8컬럼: 상단(관계 + 적대 원한) / 하단(두루마리 연대기 타임라인) */}
-        <section className="wood-frame flex flex-col gap-3 rounded-2xl p-2.5 lg:col-span-8">
-          {/* 상단: 아군 관계 2x2 원형 초상화 + 적대 원한 다크 양피지 */}
+        {/* 우측 7컬럼: 상단(관계 + 적대 원한) / 하단(두루마리 연대기 타임라인) */}
+        <section className="wood-frame flex flex-col gap-3 rounded-2xl p-2.5 lg:col-span-7">
           <div className="parchment-board grid grid-cols-1 gap-4 rounded-xl p-4 sm:grid-cols-2">
             {/* 아군 관계 2x2 */}
             <div>
@@ -211,10 +367,10 @@ export function MercenaryChronicle() {
             </div>
           </div>
 
-          {/* 하단: 두루마리 턴별 연대기 타임라인 (시안 7 우하단) */}
+          {/* 하단: 두루마리 턴별 연대기 타임라인 */}
           <div className="parchment-board flex-1 rounded-xl p-4">
             <h3 className="mb-3 text-xs font-black text-[#5c3e1e]">개인 연대기 두루마리</h3>
-            <div className="max-h-[240px] space-y-2.5 overflow-y-auto pr-1">
+            <div className="max-h-[260px] space-y-2.5 overflow-y-auto pr-1">
               {merc.chronicle.length === 0 ? (
                 <div className="py-8 text-center text-xs text-stone-600">기록된 서사가 없습니다.</div>
               ) : (

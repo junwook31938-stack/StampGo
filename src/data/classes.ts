@@ -84,7 +84,7 @@ export const CLASSES: Record<ClassId, ClassData> = {
     cleaveRadius: 118,
     knockbackPower: 215,
     defaultWeaponId: 'oak_staff',
-    weaponStyle: 'staff',
+    weaponStyle: 'fire_staff',
     isRanged: true,
     canLeap: false,
     defaultTags: ['fire', 'meteor_zone'],

@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { useEffect, type ReactNode } from 'react';
 import {
   BellRing,
   Coins,
@@ -30,19 +30,26 @@ export function TopNavShell({ children, onOpenFinalePreview }: TopNavShellProps)
     renown,
     activeTab,
     expeditions,
+    toast,
     setActiveTab,
     setModal,
     endTurn,
+    clearToast,
   } = useGameStore();
+
+  useEffect(() => {
+    if (!toast) return;
+    const t = window.setTimeout(() => clearToast(), 3200);
+    return () => window.clearTimeout(t);
+  }, [toast, clearToast]);
 
   const arrivedCount = expeditions.filter((e) => e.phase === 'arrived').length;
   const movingCount = expeditions.filter((e) => e.phase !== 'arrived').length;
 
   return (
     <div className="safe-shell tavern-bg relative flex h-[100dvh] w-full flex-col overflow-hidden text-[#f3e6cc]">
-      {/* 시안 4~8 공통 상단 원목 헤더 바 */}
+      {/* 상단 원목 헤더 바 */}
       <header className="wood-frame z-20 flex shrink-0 flex-wrap items-center justify-between gap-2 px-3 py-2 sm:px-5">
-        {/* 좌측: 양피지 리본 TURN X / 200 배너 (클릭 시 200턴 피날레 ASSEMBLE 미리보기 가능) */}
         <button
           type="button"
           onClick={onOpenFinalePreview}
@@ -54,7 +61,6 @@ export function TopNavShell({ children, onOpenFinalePreview }: TopNavShellProps)
           </span>
         </button>
 
-        {/* 중앙: 4대 메인 탭 (활성 탭은 양피지 폴더 스타일로 돌출) */}
         <nav className="flex items-end gap-1.5">
           {TABS.map((tab) => {
             const active = activeTab === tab.id;
@@ -75,7 +81,6 @@ export function TopNavShell({ children, onOpenFinalePreview }: TopNavShellProps)
           })}
         </nav>
 
-        {/* 우측: 망원경(SCOUT) + 모루(FORGE) + 황금 ARRIVED! + 골드/명성 */}
         <div className="flex items-center gap-2">
           <button
             type="button"
@@ -123,12 +128,31 @@ export function TopNavShell({ children, onOpenFinalePreview }: TopNavShellProps)
         </div>
       </header>
 
+      {/* 전역 토스트 알림 (시설 교체·정원 초과·원정 중 배정 불가 안내) */}
+      {toast && (
+        <div className="pointer-events-none fixed left-1/2 top-20 z-50 -translate-x-1/2 px-4">
+          <button
+            type="button"
+            onClick={clearToast}
+            className={`pointer-events-auto rounded-xl border-[2.5px] border-[#160d07] px-4 py-2 text-xs font-black shadow-2xl ${
+              toast.tone === 'warn'
+                ? 'bg-rose-600 text-white'
+                : toast.tone === 'success'
+                ? 'bg-emerald-600 text-white'
+                : 'bg-[#f4e5c4] text-[#23150b]'
+            }`}
+          >
+            {toast.text}
+          </button>
+        </div>
+      )}
+
       {/* 메인 콘텐츠 영역 */}
       <main className="relative flex-1 overflow-y-auto px-3 py-3 pb-24 sm:px-5 sm:py-4">
         {children}
       </main>
 
-      {/* 우하단 고정 황동 END TURN 버튼 (시안 4, 6, 7, 8 공통) */}
+      {/* 우하단 고정 황동 END TURN 버튼 */}
       <div className="pointer-events-none fixed bottom-4 right-4 z-30 flex items-center gap-2.5 sm:bottom-5 sm:right-6">
         {movingCount > 0 && (
           <div className="parchment-card pointer-events-auto hidden rounded-xl px-3 py-2 text-xs font-black sm:block">

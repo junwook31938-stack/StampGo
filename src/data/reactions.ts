@@ -13,14 +13,13 @@ export interface ReactionRule {
   damageMult: number;
   vfxColor: number;
   calloutHex: string;
-  relationDelta: number; // 양수: 친밀 상승, 음수: 불화 유발
+  relationDelta: number;
   clearsStatus: boolean;
   logKey: string;
   description: string;
 }
 
 export const REACTION_RULES: ReactionRule[] = [
-  // COMBO (시너지)
   {
     id: 'combo_electro_chain',
     kind: 'combo',
@@ -41,7 +40,7 @@ export const REACTION_RULES: ReactionRule[] = [
     firstTag: 'frost',
     secondTag: 'heavy_knockback',
     name: '빙결 파쇄',
-    damageMult: 1.7,
+    damageMult: 1.72,
     vfxColor: 0x7dd3fc,
     calloutHex: '#7dd3fc',
     relationDelta: 5,
@@ -83,13 +82,13 @@ export const REACTION_RULES: ReactionRule[] = [
     firstTag: 'heavy_knockback',
     secondTag: 'arrow_rain',
     name: '대공 요격',
-    damageMult: 1.5,
+    damageMult: 1.52,
     vfxColor: 0xa3e635,
     calloutHex: '#bef264',
     relationDelta: 4,
     clearsStatus: false,
     logKey: 'anti_air',
-    description: '띄움/넉백 + 화살비: 밀려난 적 무리를 집중 사격',
+    description: '띄움/넉백 + 화살비/대공: 밀려난 적 무리를 집중 사격',
   },
 
   // CLASH (상쇄)
@@ -173,23 +172,33 @@ export function lookupReaction(
   return null;
 }
 
+/**
+ * 용병의 클래스 기본 태그 + 장착 무기 기본 태그 + 무기 고유 스킬 상태 태그를 모두 수집한다.
+ */
 export function getMercenaryTags(merc: Mercenary): StatusTag[] {
   const cls = CLASSES[merc.classId];
   const weapon = WEAPONS[merc.weaponId] ?? WEAPONS[cls.defaultWeaponId];
   const set = new Set<StatusTag>(cls.defaultTags);
+
   if (weapon.statusTag) {
-    // 냉기 지팡이 장착 시 기본 화염 태그를 냉기로 교체
-    if (weapon.statusTag === 'frost') {
+    if (weapon.statusTag === 'frost' || weapon.statusTag === 'holy') {
       set.delete('fire');
     }
     set.add(weapon.statusTag);
   }
+  if (weapon.weaponSkill?.statusTag) {
+    if (weapon.weaponSkill.statusTag === 'frost') {
+      set.delete('fire');
+    }
+    set.add(weapon.weaponSkill.statusTag);
+  }
+
   return Array.from(set);
 }
 
 /**
  * 편성 화면 전용 정적 반응 조회 (시뮬레이터 미실행).
- * 파티 멤버 태그 + 지형 상시 태그를 조합해 예상 COMBO / CLASH 칩 목록을 반환한다.
+ * 장착 무기 스킬의 상태 태그까지 자동 반영하여 COMBO / CLASH 칩을 반환한다.
  */
 export function evaluatePartyReactions(
   party: Mercenary[],
@@ -207,7 +216,6 @@ export function evaluatePartyReactions(
         ((r.sourceId === aId && r.targetId === bId) || (r.sourceId === bId && r.targetId === aId))
     );
 
-  // 1) 지형 상시 태그(예: 늪지 wet) + 파티원 태그
   if (terrain.ambientTag) {
     for (const merc of party) {
       const tags = getMercenaryTags(merc);
@@ -232,7 +240,6 @@ export function evaluatePartyReactions(
     }
   }
 
-  // 2) 파티원 간 태그 조합
   for (let i = 0; i < party.length; i++) {
     for (let j = i + 1; j < party.length; j++) {
       const a = party[i];
@@ -270,6 +277,5 @@ export function evaluatePartyReactions(
     }
   }
 
-  // COMBO 우선, 그다음 CLASH 정렬 (최대 6개 핵심 칩)
-  return matches.sort((x, y) => (x.kind === y.kind ? 0 : x.kind === 'combo' ? -1 : 1)).slice(0, 6);
+  return matches.sort((x, y) => (x.kind === y.kind ? 0 : x.kind === 'combo' ? -1 : 1)).slice(0, 8);
 }
