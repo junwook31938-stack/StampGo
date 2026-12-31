@@ -1,4 +1,5 @@
 import type { ChemiCutinEvent } from '../types/battle';
+import { getAvatarPartUrl } from '../utils/assetUrls';
 import { SdAvatar } from './SdAvatar';
 
 interface ChemiCutinProps {
@@ -44,6 +45,12 @@ export function ChemiCutin({ event }: ChemiCutinProps) {
         }}
       >
         <div className="screentone-overlay pointer-events-none absolute inset-0 opacity-60" />
+        <img
+          src={getAvatarPartUrl('fx2_speed_lines')}
+          alt=""
+          draggable={false}
+          className="pointer-events-none absolute inset-0 h-full w-full object-cover opacity-55 mix-blend-multiply"
+        />
 
         {/* 사선 포인트 컬러 광채 줄기 */}
         <div

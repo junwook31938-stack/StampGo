@@ -2,6 +2,7 @@ import { useMemo } from 'react';
 import {
   AVATAR_CANVAS_SIZE,
   AVATAR_FOOT_ORIGIN,
+  headIncludesRaceFeatures,
   resolveSlotAnchor,
   type AvatarSlotKey,
   type SlotAnchorConfig,
@@ -31,6 +32,9 @@ export interface SdAvatarProps {
   grayscale?: boolean;
   className?: string;
   anchorOverrides?: Partial<Record<AvatarSlotKey, Partial<SlotAnchorConfig>>>;
+  headOverride?: string;
+  faceOverride?: string;
+  comicFxOverride?: string;
 }
 
 const SIZE_PX: Record<'xs' | 'sm' | 'md' | 'lg' | 'xl', number> = {
@@ -50,11 +54,11 @@ const BG_BY_CLASS: Record<ClassId, string> = {
 };
 
 /**
- * 256×256 마스터 캔버스 기반 모듈형 B급 SD 아바타 공용 컴포넌트.
- * - 발바닥 원점 (128, 230) = 로컬 (0, 0) 기준으로 각 파츠를 Z순서대로 조합
- * - body_* 레이어에 CSS mask-image + multiply 블렌드로 skinTint 착색
- * - chemiMode: 몸통·복장·머리 레이어에만 흑백 고대비(grayscale + contrast) 적용,
- *              traitProp / comicFx 레이어만 원색 포인트 컬러 유지
+ * 256×256 마스터 캔버스 기반 모듈형 B급 SD 아바타 공용 컴포넌트 (2차 확장):
+ * - head 레이어(z=3) 추가: 종족별 두상으로 회색 마네킹 머리를 완전히 교체
+ * - 귀/뿔 포함 두상(head_elf_*, head_tiefling_*, head_beast_*) 장착 시 1차 raceHead 자동 숨김
+ * - chemiMode: head·body·outfit·hair·hat·face에만 grayscale(100%) contrast(155%),
+ *              traitProp·comicFx(1/2차)만 원색 포인트 컬러 유지
  */
 export function SdAvatar({
   raceId,
@@ -72,6 +76,9 @@ export function SdAvatar({
   grayscale = false,
   className = '',
   anchorOverrides,
+  headOverride,
+  faceOverride,
+  comicFxOverride,
 }: SdAvatarProps) {
   const px = typeof size === 'number' ? size : SIZE_PX[size];
   const scaleFactor = px / AVATAR_CANVAS_SIZE;
@@ -92,16 +99,36 @@ export function SdAvatar({
     [id, name, raceId, classId, personality, fatigue, injury, facility, appearanceProp]
   );
 
+  const activeHeadId = headOverride ?? recipe.headId;
+  const activeFaceId = faceOverride ?? recipe.faceId;
+  const activeComicFxId = comicFxOverride !== undefined ? comicFxOverride || undefined : recipe.comicFxId;
+  const showRaceHead = !headIncludesRaceFeatures(activeHeadId) ? recipe.raceHeadId : undefined;
+  // 투구(기사/드워프) 착용 시 눈을 가리는 안경/안대 소품 자동 숨김
+  const hidesGlasses =
+    recipe.hatId === 'hat_dwarf_helm' ||
+    recipe.hatId === 'hat_knight_helm' ||
+    recipe.hatId === 'hatf_dwarf_horned' ||
+    recipe.hatId === 'hatf_knight_open';
+  const activeTraitPropId =
+    hidesGlasses && recipe.traitPropId?.startsWith('prop_eye_') ? undefined : recipe.traitPropId;
+  const hideHair =
+    recipe.hatId === 'hat_assassin_hood' ||
+    recipe.hatId === 'hatf_assassin_hood' ||
+    recipe.hatId === 'hatf_cleric_coif';
+
   const slots: { key: AvatarSlotKey; partId?: string; isAccent?: boolean }[] = [
     { key: 'back', partId: recipe.backId },
     { key: 'body', partId: recipe.bodyId },
+    { key: 'boots', partId: recipe.bootsId },
     { key: 'outfit', partId: recipe.outfitId },
-    { key: 'raceHead', partId: recipe.raceHeadId },
-    { key: 'hair', partId: recipe.hatId === 'hat_assassin_hood' ? undefined : recipe.hairId },
-    { key: 'face', partId: recipe.faceId },
-    { key: 'traitProp', partId: recipe.traitPropId, isAccent: true },
+    { key: 'arms', partId: recipe.armsId },
+    { key: 'head', partId: activeHeadId },
+    { key: 'raceHead', partId: showRaceHead },
+    { key: 'hair', partId: hideHair ? undefined : recipe.hairId },
+    { key: 'face', partId: activeFaceId },
+    { key: 'traitProp', partId: activeTraitPropId, isAccent: true },
     { key: 'hat', partId: recipe.hatId },
-    { key: 'comicFx', partId: recipe.comicFxId, isAccent: true },
+    { key: 'comicFx', partId: activeComicFxId, isAccent: true },
   ];
 
   const renderSlotLayer = (slot: AvatarSlotKey, partId?: string, isAccent?: boolean) => {
@@ -119,8 +146,12 @@ export function SdAvatar({
         ? 'grayscale(100%)'
         : undefined;
 
-    if (slot === 'body') {
-      // CSS mask-image로 피부색을 깔끔하게 입히고 원본 명암/외곽선을 multiply로 합성
+    const needsSkinTint =
+      slot === 'body' ||
+      (slot === 'arms' && partId.startsWith('arm_base_')) ||
+      (slot === 'boots' && partId === 'leg_base_bare');
+
+    if (needsSkinTint) {
       return (
         <div
           key={slot}
@@ -134,6 +165,8 @@ export function SdAvatar({
             transformOrigin: `${cfg.anchorX * 100}% ${cfg.anchorY * 100}%`,
             transform: `translate(${-cfg.anchorX * 100}%, ${-cfg.anchorY * 100}%) scale(${sx}, ${sy})`,
             filter: layerFilter,
+            // head_* 종족 두상이 별도로 얹히므로 마네킹 머리(상단 54%)를 잘라 뒤통수 삐져나옴 방지
+            clipPath: slot === 'body' && activeHeadId ? 'inset(54% 0 0 0)' : undefined,
           }}
         >
           <div

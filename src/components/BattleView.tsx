@@ -22,7 +22,7 @@ import type { BattleHudSnapshot } from '../types/battle';
 import type { Mercenary } from '../types/game';
 import { ChemiCutin } from './ChemiCutin';
 
-type DebugScaleMode = 'contract' | 'skirmish' | 'horde200' | 'horde400';
+type DebugScaleMode = 'contract' | 'skirmish' | 'boss' | 'horde200' | 'horde400';
 
 export function BattleView() {
   const {
@@ -30,6 +30,7 @@ export function BattleView() {
     relationships,
     expeditions,
     staffSlots,
+    partyTactic,
     watchingExpeditionId,
     settleBattle,
   } = useGameStore();
@@ -60,6 +61,8 @@ export function BattleView() {
   const activeEnemyCount =
     debugScale === 'skirmish'
       ? 8
+      : debugScale === 'boss'
+      ? 9
       : debugScale === 'horde200'
       ? 200
       : debugScale === 'horde400'
@@ -71,6 +74,7 @@ export function BattleView() {
     if (!hostEl || !contract) return;
 
     const isHorde = debugScale === 'horde200' || debugScale === 'horde400';
+    const isBoss = debugScale === 'boss';
     const simulator = new BattleSimulator(party, relationships, {
       arenaWidth: 1400,
       arenaHeight: 820,
@@ -78,16 +82,25 @@ export function BattleView() {
       enemyCount: activeEnemyCount,
       enemyPowerPerUnit: isHorde
         ? 26
+        : isBoss
+        ? 86
         : debugScale === 'skirmish'
         ? 64
         : contract.enemyPowerPerUnit,
-      enemyArchetype: isHorde ? 'undead_horde' : contract.enemyArchetype,
-      factionName: contract.factionName,
-      namedBoss: contract.namedBoss,
+      enemyArchetype: isHorde ? 'undead_horde' : isBoss ? 'demon_swarm' : contract.enemyArchetype,
+      factionName: isBoss ? '바위 거인 군단' : contract.factionName,
+      namedBoss: isBoss ? '대형 바위 골렘' : contract.namedBoss,
       weaponAtkBonusPct: staffBuffs.weaponAtkBonusPct,
       chemiGainBonusPct: staffBuffs.chemiGainBonusPct,
+      partyTactic,
       scaleOverride:
-        debugScale === 'skirmish' ? 'skirmish' : isHorde ? 'horde' : undefined,
+        debugScale === 'skirmish'
+          ? 'skirmish'
+          : isBoss
+          ? 'boss'
+          : isHorde
+          ? 'horde'
+          : undefined,
     });
     simRef.current = simulator;
 
@@ -144,7 +157,7 @@ export function BattleView() {
       renderer.destroy();
       simRef.current = null;
     };
-  }, [party, relationships, contract, activeEnemyCount, debugScale, runSeed, staffBuffs]);
+  }, [party, relationships, contract, activeEnemyCount, debugScale, runSeed, staffBuffs, partyTactic]);
 
   if (!expedition || !contract) return null;
   const terrain = TERRAINS[contract.terrainId];
@@ -190,6 +203,18 @@ export function BattleView() {
               }`}
             >
               <ZoomIn className="h-3.5 w-3.5" /> 소수전 (8 · 1.4x)
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setDebugScale('boss');
+                setRunSeed((s) => s + 1);
+              }}
+              className={`flex min-h-[38px] items-center gap-1 rounded-lg px-2.5 font-bold ${
+                debugScale === 'boss' ? 'bg-red-600 text-white' : 'text-red-300'
+              }`}
+            >
+              보스전 (골렘)
             </button>
             <button
               type="button"
@@ -343,6 +368,31 @@ export function BattleView() {
                   </div>
                 </div>
               </div>
+
+              {hud.result.breakdown.length > 0 && (
+                <div className="mt-3 max-h-36 space-y-1.5 overflow-y-auto rounded-xl border-2 border-[#bfa170] bg-[#f7ecd5] p-2.5 text-[10px]">
+                  <div className="font-black text-[#4d341b]">전투 상세 분석표 (딜량 · 스킬 · 콤보)</div>
+                  {(() => {
+                    const maxDmg = Math.max(1, ...hud.result.breakdown.map((b) => b.damageDealt));
+                    return hud.result.breakdown.map((entry) => (
+                      <div key={entry.mercId} className="space-y-0.5">
+                        <div className="flex items-center justify-between font-black text-[#23150b]">
+                          <span>{entry.name} ({entry.kills}처치)</span>
+                          <span className="font-mono text-amber-900">
+                            딜 {entry.damageDealt} · 피격 {entry.damageTaken} · 스킬 {entry.skillCasts} · 콤보 {entry.comboTriggers}
+                          </span>
+                        </div>
+                        <div className="h-1.5 w-full overflow-hidden rounded-full bg-stone-300">
+                          <div
+                            className="h-full bg-amber-600"
+                            style={{ width: `${Math.min(100, (entry.damageDealt / maxDmg) * 100)}%` }}
+                          />
+                        </div>
+                      </div>
+                    ));
+                  })()}
+                </div>
+              )}
 
               {hud.result.battleHighlights.length > 0 && (
                 <div className="mt-3 space-y-1 text-xs text-stone-800">

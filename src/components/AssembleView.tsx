@@ -1,5 +1,6 @@
 import { ArrowLeft, Coins, Crown, Flame, Mountain, Moon, Shield } from 'lucide-react';
 import { useGameStore } from '../store/useGameStore';
+import { getSealUrl } from '../utils/assetUrls';
 import { CharacterAvatar } from './CharacterAvatar';
 
 interface AssembleViewProps {
@@ -18,7 +19,7 @@ export function AssembleView({ onBack }: AssembleViewProps) {
       id: 'wall',
       title: 'WALL',
       sub: '철벽 성문 사수전',
-      sealColor: 'bg-emerald-500',
+      sealKind: 'favored' as const,
       bg: 'from-slate-700 to-amber-950',
       icon: Shield,
       members: roster.slice(0, 3),
@@ -27,7 +28,7 @@ export function AssembleView({ onBack }: AssembleViewProps) {
       id: 'mountain',
       title: 'MOUNTAIN',
       sub: '거인 협곡 저지선',
-      sealColor: 'bg-amber-400',
+      sealKind: 'contested' as const,
       bg: 'from-stone-600 to-stone-900',
       icon: Mountain,
       members: roster.slice(3, 6),
@@ -36,7 +37,7 @@ export function AssembleView({ onBack }: AssembleViewProps) {
       id: 'night',
       title: 'NIGHT',
       sub: '칠흑의 심연 기습',
-      sealColor: 'bg-rose-500',
+      sealKind: 'perilous' as const,
       bg: 'from-indigo-900 to-slate-950',
       icon: Moon,
       members: roster.slice(6, 8),
@@ -92,9 +93,11 @@ export function AssembleView({ onBack }: AssembleViewProps) {
               </div>
 
               {/* 전선 밀랍 인장 포인트 */}
-              <div className="relative z-10 -my-4 flex justify-center">
-                <div
-                  className={`h-9 w-9 rounded-full border-[3px] border-[#160d07] ${f.sealColor} shadow-lg`}
+              <div className="relative z-10 -my-6 flex justify-center">
+                <img
+                  src={getSealUrl(f.sealKind)}
+                  alt={f.sealKind}
+                  className="h-14 w-14 object-contain drop-shadow-[0_4px_8px_rgba(0,0,0,0.5)]"
                 />
               </div>
 

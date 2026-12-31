@@ -1,4 +1,4 @@
-import type { ClassId, RaceId, TerrainId } from '../types/game';
+import type { ClassId, GuildRoomType, RaceId, ReadinessSealKind, TerrainId } from '../types/game';
 
 const BASE = import.meta.env.BASE_URL || './';
 
@@ -22,10 +22,17 @@ export const AVATAR_OUTFIT_HAT_IDS = new Set([
 ]);
 
 export function getAvatarPartUrl(partId: string): string {
+  if (partId.startsWith('head_')) return joinAsset(`avatar/heads/${partId}.png`);
+  if (partId.startsWith('face_default_')) return joinAsset(`avatar/faces_default/${partId}.png`);
   if (partId.startsWith('face_')) return joinAsset(`avatar/faces/${partId}.png`);
+  if (partId.startsWith('fx2_')) return joinAsset(`avatar/comics_2/${partId}.png`);
   if (partId.startsWith('prop_') || partId.startsWith('fx_')) {
     return joinAsset(`avatar/comics/${partId}.png`);
   }
+  if (partId.startsWith('arm_') || partId.startsWith('leg_') || partId.startsWith('boot_')) {
+    return joinAsset(`avatar/limbs/${partId}.png`);
+  }
+  if (partId.startsWith('hatf_')) return joinAsset(`avatar/hats_front/${partId}.png`);
   if (AVATAR_BASE_RACE_IDS.has(partId)) return joinAsset(`avatar/base_race/${partId}.png`);
   if (AVATAR_OUTFIT_HAT_IDS.has(partId)) return joinAsset(`avatar/outfit_hat/${partId}.png`);
   return joinAsset(`avatar/base_race/${partId}.png`);
@@ -37,6 +44,14 @@ export function getEnemySpriteUrl(enemyId: string): string {
 
 export function getPropSpriteUrl(propId: string): string {
   return joinAsset(`sprites/props/${propId}.png`);
+}
+
+export function getWeaponSpriteUrl(weaponKey: string): string {
+  return joinAsset(`sprites/weapons/${weaponKey}.png`);
+}
+
+export function getNpcSpriteUrl(npcKey: string): string {
+  return joinAsset(`sprites/npcs/${npcKey}.png`);
 }
 
 export function getVfxUrl(vfxId: string): string {
@@ -52,6 +67,18 @@ export function getTileUrl(terrainId: TerrainId): string {
     rampart: 'tile_fortress.png',
   };
   return joinAsset(`tiles/${fileMap[terrainId]}`);
+}
+
+export function getBackgroundUrl(bgKey: 'bg_world_map' | 'bg_guild_interior'): string {
+  return joinAsset(`backgrounds/${bgKey}.png`);
+}
+
+export function getSealUrl(sealKind: ReadinessSealKind): string {
+  return joinAsset(`ui/seals/seal_${sealKind}.png`);
+}
+
+export function getMapMarkerUrl(markerKey: string): string {
+  return joinAsset(`ui/map_markers/${markerKey}.png`);
 }
 
 export function getUiIconUrl(iconId: string): string {
@@ -87,4 +114,12 @@ export function getStampUrl(stampId: StampId): string {
 
 export function getItemIconUrl(itemId: string): string {
   return joinAsset(`ui/items/${itemId}.png`);
+}
+
+export function getGuildRoomUrl(roomType: GuildRoomType | 'stair_core'): string {
+  return joinAsset(`guild_rooms/room_${roomType}.png`);
+}
+
+export function getGuildPropUrl(propKey: string): string {
+  return joinAsset(`guild_props/${propKey}.png`);
 }

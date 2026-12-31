@@ -8,7 +8,7 @@ $ErrorActionPreference = "Continue"
 
 $ScriptPath = Join-Path $RepoRoot "tools\godot\crop_sheets.gd"
 $OutRoot = Join-Path $RepoRoot "public\assets"
-$ExpectedCount = 157
+$ExpectedCount = 311
 
 Write-Host "=== 《도장 찍고 출격!》 Godot 4 에셋 크롭 파이프라인 ==="
 Write-Host "RepoRoot    : $RepoRoot"

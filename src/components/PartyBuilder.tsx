@@ -20,7 +20,7 @@ import { WEAPONS, WEAPON_LIST } from '../data/weapons';
 import { computeStaffBuffs, evaluateReadinessSeal } from '../engine/readinessSeal';
 import { useGameStore } from '../store/useGameStore';
 import type { Mercenary, ReadinessSealKind, RelationType } from '../types/game';
-import { getTerrainIconUrl } from '../utils/assetUrls';
+import { getSealUrl, getTerrainIconUrl } from '../utils/assetUrls';
 import { CharacterAvatar } from './CharacterAvatar';
 import { WaxSealStamp } from './WaxSealStamp';
 
@@ -98,9 +98,11 @@ export function PartyBuilder() {
     contracts,
     selectedContractId,
     partyIds,
+    partyTactic,
     staffSlots,
     selectContract,
     togglePartyMember,
+    setPartyTactic,
     equipWeapon,
     dispatchExpedition,
   } = useGameStore();
@@ -182,7 +184,6 @@ export function PartyBuilder() {
   }, [hoveredMercId, hoveredRelationId, relationships, readiness.activeSynergies]);
 
   const sealInfo = SEAL_VISUAL[readiness.seal];
-  const SealIcon = sealInfo.icon;
 
   // 3단계 시각 위계 (마우스 호버 중일 때만 적용, 비호버 시 모든 카드 100% 활성 상태)
   const getCardTierState = (mercId: string) => {
@@ -605,11 +606,13 @@ export function PartyBuilder() {
             </div>
 
             <div className="my-2 flex flex-col items-center">
-              <div
-                className={`relative flex h-32 w-32 flex-col items-center justify-center rounded-full border-[5px] ${sealInfo.ring} bg-gradient-to-br ${sealInfo.bg} shadow-[0_8px_22px_rgba(0,0,0,0.55),inset_0_3px_6px_rgba(255,255,255,0.35)]`}
-              >
-                <SealIcon className="h-11 w-11 text-white drop-shadow" />
-                <span className="mt-1 font-mono text-lg font-black text-white drop-shadow">
+              <div className="relative flex h-36 w-36 items-center justify-center">
+                <img
+                  src={getSealUrl(readiness.seal)}
+                  alt={readiness.sealTitle}
+                  className="h-full w-full object-contain drop-shadow-[0_10px_18px_rgba(0,0,0,0.45)]"
+                />
+                <span className="absolute -bottom-1 rounded-full border-2 border-[#160d07] bg-[#24160d] px-2.5 py-0.5 font-mono text-sm font-black text-amber-200 shadow">
                   {readiness.winRateEstimate !== null ? `${readiness.winRateEstimate}%` : '???'}
                 </span>
               </div>
@@ -621,6 +624,21 @@ export function PartyBuilder() {
                   {readiness.blindHint}
                 </p>
               )}
+
+              {/* 나머지 3종 미니 판정 인장 */}
+              <div className="mt-2 flex items-center gap-2 opacity-80">
+                {(['favored', 'contested', 'perilous', 'blind'] as ReadinessSealKind[])
+                  .filter((k) => k !== readiness.seal)
+                  .map((k) => (
+                    <img
+                      key={k}
+                      src={getSealUrl(k)}
+                      alt={k}
+                      title={k}
+                      className="h-8 w-8 object-contain opacity-65 grayscale-[30%]"
+                    />
+                  ))}
+              </div>
             </div>
 
             <div className="w-full space-y-1">
@@ -665,6 +683,31 @@ export function PartyBuilder() {
                   -{readiness.fatiguePenaltyPct}%
                 </div>
               </div>
+            </div>
+
+            {/* 파티 전술 타겟팅 3종 고정 */}
+            <div className="mt-2 grid w-full grid-cols-3 gap-1 text-[10px] font-black">
+              {(
+                [
+                  { id: 'focus_backline', label: '후열 암살', tip: '궁수/마법사 후열 적을 처치할 때까지 우선 추격' },
+                  { id: 'focus_boss', label: '보스 점사', tip: '네임드/보스를 처치할 때까지 집중 공격' },
+                  { id: 'protect_allies', label: '아군 엄호', tip: '체력이 가장 낮은 아군 주변 적부터 우선 요격' },
+                ] as const
+              ).map((tac) => (
+                <button
+                  key={tac.id}
+                  type="button"
+                  title={tac.tip}
+                  onClick={() => setPartyTactic(tac.id)}
+                  className={`rounded-lg border-2 py-1 transition ${
+                    partyTactic === tac.id
+                      ? 'border-[#160d07] bg-amber-400 text-[#160d07]'
+                      : 'border-[#bfa170] bg-[#efe0bf] text-stone-700 hover:brightness-105'
+                  }`}
+                >
+                  {tac.label}
+                </button>
+              ))}
             </div>
 
             <div className="mt-2 flex items-center gap-1.5 text-[11px] font-bold text-stone-700">

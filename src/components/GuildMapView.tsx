@@ -1,7 +1,7 @@
-import { AlertCircle, BellRing, Compass, Flame, MapPin, Navigation, ScrollText } from 'lucide-react';
+import { AlertCircle, BellRing, Compass, Flame, Navigation, ScrollText } from 'lucide-react';
 import { TERRAIN_LIST } from '../data/terrains';
 import { useGameStore } from '../store/useGameStore';
-import { getTerrainIconUrl } from '../utils/assetUrls';
+import { getBackgroundUrl, getMapMarkerUrl, getTerrainIconUrl } from '../utils/assetUrls';
 
 /**
  * MAP 탭: 원목 프레임 + 양피지 대륙 원정 지도 (5대 지형 노드, 출발/복귀 점선, 3T 사건 예고)
@@ -21,13 +21,13 @@ export function GuildMapView() {
 
   const arrivedExpeditions = expeditions.filter((e) => e.phase === 'arrived');
 
-  // 겹침 방지를 위한 명시적 지도 좌표 오버라이드 (중앙 본부 50%, 54% 기준 사방 배치)
+  // bg_world_map.png 고정 기준 좌표 (% 단위)
   const NODE_POS: Record<string, { x: number; y: number }> = {
-    forest: { x: 22, y: 28 },
-    mountain: { x: 78, y: 24 },
-    rampart: { x: 50, y: 20 },
-    swamp: { x: 24, y: 78 },
-    night: { x: 78, y: 76 },
+    forest: { x: 24, y: 32 },
+    night: { x: 62, y: 18 },
+    mountain: { x: 81, y: 40 },
+    rampart: { x: 26, y: 72 },
+    swamp: { x: 70, y: 73 },
   };
 
   return (
@@ -71,15 +71,13 @@ export function GuildMapView() {
           </div>
         </div>
 
-        {/* 양피지 대륙 지도 */}
-        <div className="parchment-board relative h-[360px] w-full overflow-hidden rounded-xl sm:h-[420px]">
-          <div
-            className="pointer-events-none absolute inset-0 opacity-20"
-            style={{
-              backgroundImage:
-                'linear-gradient(to right, #5a3c1f 1px, transparent 1px), linear-gradient(to bottom, #5a3c1f 1px, transparent 1px)',
-              backgroundSize: '48px 48px',
-            }}
+        {/* 대륙 원정 지도 (bg_world_map.png 순수 배경 + 마커 연동) */}
+        <div className="parchment-board relative aspect-[16/9] w-full overflow-hidden rounded-xl">
+          <img
+            src={getBackgroundUrl('bg_world_map')}
+            alt="대륙 원정 지도"
+            draggable={false}
+            className="pointer-events-none absolute inset-0 h-full w-full object-cover"
           />
 
           <svg className="pointer-events-none absolute inset-0 h-full w-full">
@@ -91,10 +89,10 @@ export function GuildMapView() {
                 <line
                   key={exp.id}
                   x1="50%"
-                  y1="56%"
+                  y1="50%"
                   x2={`${pos.x}%`}
                   y2={`${pos.y}%`}
-                  stroke={isArrived ? '#e11d48' : isReturn ? '#0284c7' : '#9a5414'}
+                  stroke={isArrived ? '#e11d48' : isReturn ? '#0284c7' : '#fef08a'}
                   strokeWidth={isArrived ? 4 : 3}
                   strokeDasharray="8 6"
                 />
@@ -102,19 +100,36 @@ export function GuildMapView() {
             })}
           </svg>
 
-          {/* 중앙 길드 본부 */}
+          {/* 중앙 길드 본부 (50%, 50%) */}
           <div
             className="absolute z-10 -translate-x-1/2 -translate-y-1/2"
-            style={{ left: '50%', top: '56%' }}
+            style={{ left: '50%', top: '50%' }}
           >
             <div className="flex flex-col items-center">
-              <div className="flex h-12 w-12 items-center justify-center rounded-full border-[3px] border-[#160d07] bg-amber-400 text-[#1c1007] shadow-lg">
-                <MapPin className="h-6 w-6" />
-              </div>
-              <span className="mt-1 rounded-md border-2 border-[#160d07] bg-[#2a1c12] px-2.5 py-0.5 text-[10px] font-black text-amber-200">
+              <img
+                src={getMapMarkerUrl('map_token_banner')}
+                alt="용병 길드 본부"
+                className="h-14 w-14 object-contain drop-shadow-[0_4px_6px_rgba(0,0,0,0.65)]"
+              />
+              <span className="-mt-1 rounded-md border-2 border-[#160d07] bg-[#2a1c12]/95 px-2.5 py-0.5 text-[10px] font-black text-amber-200 shadow">
                 용병 길드 본부
               </span>
             </div>
+          </div>
+
+          {/* 대륙 사건 예고 마커 */}
+          <div
+            className="pointer-events-none absolute z-10 -translate-x-1/2 -translate-y-1/2"
+            style={{
+              left: `${(NODE_POS[worldForecast.terrainId]?.x ?? 50) + 5}%`,
+              top: `${Math.max(10, (NODE_POS[worldForecast.terrainId]?.y ?? 50) - 9)}%`,
+            }}
+          >
+            <img
+              src={getMapMarkerUrl('map_event_war')}
+              alt={worldForecast.title}
+              className="h-8 w-8 animate-pulse object-contain drop-shadow"
+            />
           </div>
 
           {/* 5대 지형 노드 */}
@@ -123,6 +138,15 @@ export function GuildMapView() {
             const matchingContract = contracts.find((c) => c.terrainId === terrain.id);
             const nodeExps = expeditions.filter((e) => e.contract.terrainId === terrain.id);
             const hasArrived = nodeExps.some((e) => e.phase === 'arrived');
+            const pinKey = hasArrived
+              ? 'map_badge_arrived'
+              : matchingContract?.isBlind
+              ? 'map_pin_secret'
+              : matchingContract?.namedBoss
+              ? 'map_pin_boss'
+              : matchingContract && matchingContract.difficulty >= 4
+              ? 'map_pin_urgent'
+              : 'map_pin_contract';
 
             return (
               <div
@@ -136,23 +160,28 @@ export function GuildMapView() {
                     if (hasArrived) setModal('arrival');
                     else if (matchingContract) selectContract(matchingContract.id);
                   }}
-                  className={`flex min-h-[46px] flex-col items-center rounded-xl border-[2.5px] border-[#160d07] px-3 py-1.5 text-center shadow-lg transition hover:scale-105 ${
+                  className={`flex flex-col items-center rounded-xl border-[2.5px] border-[#160d07] px-2.5 py-1 text-center shadow-lg transition hover:scale-105 ${
                     hasArrived
-                      ? 'animate-bounce bg-rose-600 text-white'
-                      : 'bg-[#362417] text-amber-100 hover:bg-[#493120]'
+                      ? 'animate-bounce bg-rose-600/95 text-white'
+                      : 'bg-[#362417]/92 text-amber-100 hover:bg-[#493120]'
                   }`}
                 >
-                  <span className="flex items-center gap-1.5 text-xs font-black">
+                  <img
+                    src={getMapMarkerUrl(pinKey)}
+                    alt={terrain.name}
+                    className="-mt-6 mb-0.5 h-10 w-10 object-contain drop-shadow-[0_3px_4px_rgba(0,0,0,0.6)]"
+                  />
+                  <span className="flex items-center gap-1 text-[11px] font-black">
                     <img
                       src={getTerrainIconUrl(terrain.id)}
                       alt={terrain.name}
-                      className="h-5 w-5 rounded object-contain"
+                      className="h-4 w-4 rounded object-contain"
                     />
                     {terrain.name}
                   </span>
-                  <span className="text-[10px] opacity-85">
+                  <span className="text-[9px] opacity-85">
                     {hasArrived
-                      ? '⚔️ ARRIVED!'
+                      ? 'ARRIVED!'
                       : matchingContract
                       ? `왕복 ${matchingContract.travelTurns + matchingContract.returnTurns}T`
                       : '대기'}
@@ -162,7 +191,7 @@ export function GuildMapView() {
                 {nodeExps.map((exp) => (
                   <div
                     key={exp.id}
-                    className={`mt-1 rounded-full border-2 border-[#160d07] px-2 py-0.5 text-center text-[10px] font-black shadow ${
+                    className={`mt-1 flex items-center justify-center gap-1 rounded-full border-2 border-[#160d07] px-2 py-0.5 text-center text-[10px] font-black shadow ${
                       exp.phase === 'arrived'
                         ? 'bg-rose-500 text-white'
                         : exp.phase === 'returning'
@@ -170,11 +199,24 @@ export function GuildMapView() {
                         : 'bg-amber-400 text-[#160d07]'
                     }`}
                   >
-                    {exp.phase === 'arrived'
-                      ? '전투 대기'
-                      : exp.phase === 'returning'
-                      ? `복귀 ${exp.turnsRemaining}T`
-                      : `도착 ${exp.turnsRemaining}T`}
+                    <img
+                      src={getMapMarkerUrl(
+                        exp.phase === 'arrived'
+                          ? 'map_badge_arrived'
+                          : exp.phase === 'returning'
+                          ? 'map_token_wagon'
+                          : 'map_token_cavalry'
+                      )}
+                      alt=""
+                      className="h-3.5 w-3.5 object-contain"
+                    />
+                    <span>
+                      {exp.phase === 'arrived'
+                        ? '전투 대기'
+                        : exp.phase === 'returning'
+                        ? `복귀 ${exp.turnsRemaining}T`
+                        : `도착 ${exp.turnsRemaining}T`}
+                    </span>
                   </div>
                 ))}
               </div>

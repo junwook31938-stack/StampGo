@@ -13,6 +13,17 @@ const TILE_MAPPING := [
 	["Fortress Wall.png", "tile_fortress.png"],
 ]
 
+const BG_16_9_MAPPING := [
+	["대륙 원정 지도 순수 배경.png", "bg_world_map.png"],
+	["길드 내부 4시설 횡단면 순수 배경.png", "bg_guild_interior.png"],
+]
+
+const GUILD_ROOM_SHEETS := [
+	["기본 4시설 모듈 시트.png", ["room_lounge", "room_training", "room_clinic", "room_forge"]],
+	["지상 증축 방 모듈 4종.png", ["room_dormitory", "room_counseling", "room_intel", "room_depot"]],
+	["중앙 계단 코어 & 지하 증축 방 모듈 4종.png", ["room_stair_core", "room_excavation", "room_sanatorium", "room_blackmarket"]],
+]
+
 const SHEETS := [
 	{
 		"src": "적군 SD 몸통 파츠.png",
@@ -131,6 +142,7 @@ const SHEETS := [
 		"subdir": "avatar/base_race",
 		"cols": 4, "rows": 4, "size": 256,
 		"mode": "flood_white",
+		"cell_modes": { "hair_dwarf_beard": "global_white_holes" },
 		"names": [
 			"body_standard", "body_stocky", "body_slim", "outfit_basic_tunic",
 			"race_horn_demon", "race_ear_elf", "race_ear_wolf", "race_ear_fox",
@@ -148,6 +160,126 @@ const SHEETS := [
 			"outfit_wizard", "outfit_wizard_patched", "outfit_ranger", "outfit_tavern_apron",
 			"hat_knight_helm", "hat_dwarf_helm", "hat_assassin_hood", "hat_wizard_patched",
 			"hat_cooking_pot", "hat_ranger_feather", "hat_paper_crown", "hat_nightcap",
+		],
+	},
+	# === 2차 에셋 시트 7종 ===
+	{
+		"src": "종족별 B급 SD 두상 베이스 16종 시트.png",
+		"subdir": "avatar/heads",
+		"cols": 4, "rows": 4, "size": 256,
+		"mode": "flood_white",
+		"names": [
+			"head_human_peach", "head_human_tan", "head_human_pale", "head_human_veteran",
+			"head_elf_fair", "head_elf_wood", "head_dwarf_rosy", "head_dwarf_older",
+			"head_orc_olive", "head_orc_scarred", "head_tiefling_crimson", "head_tiefling_violet",
+			"head_beast_wolf_silver", "head_beast_wolf_dark", "head_beast_fox_orange", "head_beast_bear_tawny",
+		],
+	},
+	{
+		"src": "기본 일상 표정 16종 시트.png",
+		"subdir": "avatar/faces_default",
+		"cols": 4, "rows": 4, "size": 128,
+		"mode": "soft_white_matte",
+		"names": [
+			"face_default_heroic", "face_default_cheerful_f", "face_default_rookie", "face_default_smirk",
+			"face_default_stoic", "face_default_grumpy", "face_default_serene", "face_default_aloof",
+			"face_default_derpy", "face_default_sleepy", "face_default_cheeky", "face_default_nervous",
+			"face_default_orc_tusk", "face_default_fang_cat", "face_default_freckles", "face_default_scarred",
+		],
+	},
+	{
+		"src": "무기 & 전설 유품 시트.png",
+		"subdir": "sprites/weapons",
+		"cols": 4, "rows": 4, "size": 128,
+		"mode": "soft_white_matte",
+		"names": [
+			"weapon_iron_sword", "weapon_claymore", "weapon_twin_daggers", "weapon_battle_axe",
+			"weapon_paladin_hammer", "weapon_heater_shield", "weapon_hunting_bow", "weapon_crossbow",
+			"weapon_flame_staff", "weapon_frost_staff", "weapon_poison_dagger", "weapon_lightning_wand",
+			"weapon_sunblade", "weapon_cursed_greatsword", "weapon_dragonbone_bow", "weapon_celestial_staff",
+		],
+	},
+	{
+		"src": "판정용 밀랍 봉인 인장 시트.png",
+		"subdir": "ui/seals",
+		"cols": 2, "rows": 2, "size": 256,
+		"mode": "flood_white",
+		"names": ["seal_favored", "seal_contested", "seal_perilous", "seal_blind"],
+	},
+	{
+		"src": "세력 미니언 길드 스태프 라이벌 이벤트 NPC.png",
+		"subdir": "sprites/npcs",
+		"cols": 4, "rows": 4, "size": 256,
+		"mode": "flood_white",
+		"names": [
+			"minion_kingdom_squire", "minion_merchant_guard", "minion_forest_ranger", "minion_temple_acolyte",
+			"npc_staff_instructor", "npc_staff_healer", "npc_staff_blacksmith", "npc_staff_counselor",
+			"npc_rival_silver", "npc_rival_scales", "npc_rival_crow", "npc_rival_fang",
+			"npc_event_peddler", "npc_event_innkeeper", "npc_event_courier", "npc_event_noble",
+		],
+	},
+	{
+		"src": "2차 B급 코믹 이펙트 특수 소품 말풍선.png",
+		"subdir": "avatar/comics_2",
+		"cols": 4, "rows": 4, "size": 128,
+		"mode": "flood_white",
+		"cell_modes": { "fx2_speed_lines": "global_white_holes" },
+		"names": [
+			"fx2_chuuni_flame", "fx2_snot_bubble", "fx2_star_burst", "fx2_white_flag",
+			"fx2_angry_steam", "fx2_clang_spark", "fx2_speed_lines", "fx2_waterfall_tears",
+			"fx2_empty_wallet", "fx2_broken_heart", "fx2_beer_mug", "fx2_gold_pouch",
+			"fx2_exclaim", "fx2_question", "fx2_zzz", "fx2_speech_bubble",
+		],
+	},
+	{
+		"src": "대륙 지도(MAP)용 원정 마커 의뢰 핀 깃발.png",
+		"subdir": "ui/map_markers",
+		"cols": 4, "rows": 4, "size": 128,
+		"mode": "flood_white",
+		"names": [
+			"map_token_banner", "map_token_wagon", "map_token_cavalry", "map_badge_arrived",
+			"map_pin_contract", "map_pin_urgent", "map_pin_boss", "map_pin_secret",
+			"map_flag_silver", "map_flag_scales", "map_flag_crow", "map_flag_fang",
+			"map_event_plague", "map_event_festival", "map_event_blizzard", "map_event_war",
+		],
+	},
+	{
+		"src": "업그레이드 장식 & 시설 인터랙션 프롭.png",
+		"subdir": "guild_props",
+		"cols": 4, "rows": 2, "size": 256,
+		"mode": "flood_white",
+		"cell_modes": { "upg_chandelier": "soft_white_matte" },
+		"names": [
+			"upg_chandelier", "upg_crimson_carpet", "upg_heraldic_shield", "upg_apothecary_cabinet",
+			"act_bed_blanket", "act_training_dummy", "fx_build_dust", "ui_room_plaque",
+		],
+	},
+	{
+		"src": "SD 팔손다리(장갑신발) 전용 파츠 시트.png",
+		"subdir": "avatar/limbs",
+		"cols": 4, "rows": 4, "size": 256,
+		"mode": "flood_white",
+		"names": [
+			"arm_base_idle", "arm_base_cheer", "arm_base_ready", "leg_base_bare",
+			"arm_paladin_gauntlet", "arm_knight_gauntlet", "arm_rogue_bracer", "arm_barbarian_fur",
+			"arm_wizard_star", "arm_wizard_patched", "arm_ranger_leaf", "arm_tavern_apron",
+			"boot_paladin_greaves", "boot_knight_iron", "boot_rogue_stealth", "boot_barbarian_fur",
+		],
+	},
+	{
+		"src": "내부 투명 모자투구 시트.png",
+		"subdir": "avatar/hats_front",
+		"cols": 4, "rows": 4, "size": 256,
+		"mode": "flood_white",
+		"cell_modes": {
+			"hatf_assassin_hood": "global_white_holes",
+			"hatf_cleric_coif": "global_white_holes",
+		},
+		"names": [
+			"hatf_knight_open", "hatf_paladin_circlet", "hatf_dwarf_horned", "hatf_barbarian_band",
+			"hatf_assassin_hood", "hatf_ranger_feather", "hatf_wizard_star", "hatf_wizard_patched",
+			"hatf_cooking_pot", "hatf_paper_crown", "hatf_nightcap", "hatf_straw_hat",
+			"hatf_merchant_beret", "hatf_cleric_coif", "hatf_pirate_bicorne", "hatf_smith_goggles",
 		],
 	},
 ]
@@ -180,7 +312,48 @@ func _init() -> void:
 		img.save_png(dst_path)
 		saved_count += 1
 
-	# 2) 시트 11종 크롭 및 5모드 투명화
+	# 1b) 16:9 순수 배경 2종 (1920x1080 불투명 + 우하단 워터마크 패치)
+	var bg_out := out_dir.path_join("backgrounds")
+	DirAccess.make_dir_recursive_absolute(bg_out)
+	for pair in BG_16_9_MAPPING:
+		var src_path := raw_dir.path_join(pair[0])
+		var dst_path := bg_out.path_join(pair[1])
+		var img := Image.load_from_file(src_path)
+		if img == null:
+			push_error("Failed to load background: " + src_path)
+			continue
+		img.convert(Image.FORMAT_RGBA8)
+		_clean_tile_corner(img)
+		img.resize(1920, 1080, Image.INTERPOLATE_LANCZOS)
+		img.save_png(dst_path)
+		saved_count += 1
+
+	# 1c) 3차 길드 방 모듈 12종 (2x2 room_tile_clean 640x360)
+	var room_out := out_dir.path_join("guild_rooms")
+	DirAccess.make_dir_recursive_absolute(room_out)
+	for entry in GUILD_ROOM_SHEETS:
+		var src_path := raw_dir.path_join(entry[0])
+		if not FileAccess.file_exists(src_path) and entry[0] == "기본 4시설 모듈 시트.png":
+			src_path = raw_dir.path_join("길드 내부 4시설 횡단면 순수 배경.png")
+		var sheet := Image.load_from_file(src_path)
+		if sheet == null:
+			push_error("Failed to load room sheet: " + src_path)
+			continue
+		sheet.convert(Image.FORMAT_RGBA8)
+		var cw := int(sheet.get_width() / 2)
+		var ch := int(sheet.get_height() / 2)
+		var rnames: Array = entry[1]
+		for idx in range(rnames.size()):
+			var r := idx / 2
+			var c := idx % 2
+			var cell := sheet.get_region(Rect2i(c * cw, r * ch, cw, ch))
+			if idx == 3:
+				_clean_tile_corner(cell)
+			cell.resize(640, 360, Image.INTERPOLATE_LANCZOS)
+			cell.save_png(room_out.path_join(rnames[idx] + ".png"))
+			saved_count += 1
+
+	# 2) 시트 19종 크롭 및 5모드 투명화
 	for spec in SHEETS:
 		var src_path := raw_dir.path_join(spec["src"])
 		var sheet := Image.load_from_file(src_path)

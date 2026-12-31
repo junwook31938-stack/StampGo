@@ -6,6 +6,7 @@ import { COMBAT_TEMPERAMENTS, LOUNGE_HABITS, QUIRKS, STAT_META } from '../data/t
 import { WEAPONS, WEAPON_LIST } from '../data/weapons';
 import { useGameStore } from '../store/useGameStore';
 import { getClassIconUrl, getRaceIconUrl } from '../utils/assetUrls';
+import { getVeteranBonus } from '../utils/veteranSystem';
 import { CharacterAvatar } from './CharacterAvatar';
 
 /**
@@ -65,6 +66,17 @@ export function MercenaryChronicle() {
                   <span className="rounded bg-[#2a1c12] px-1.5 py-0.5 font-mono text-[10px] font-black text-amber-200">
                     Lv.{merc.level}
                   </span>
+                  {(() => {
+                    const vet = getVeteranBonus(merc);
+                    return vet.tier > 0 ? (
+                      <span
+                        title={`출격 ${merc.missionsCompleted ?? 0}회 달성 — 주력 스탯/HP +${vet.statBoostPct}% · 명중 +${vet.accuracyBonus}%`}
+                        className="rounded bg-amber-500 px-1.5 py-0.5 text-[10px] font-black text-[#160d07]"
+                      >
+                        🎖️ {vet.badgeLabel} +{vet.statBoostPct}%
+                      </span>
+                    ) : null;
+                  })()}
                   {merc.staffRole && (
                     <span className="rounded bg-emerald-800 px-1.5 py-0.5 text-[10px] font-black text-emerald-100">
                       스태프 근무

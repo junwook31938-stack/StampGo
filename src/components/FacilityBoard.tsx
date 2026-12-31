@@ -1,28 +1,52 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  ArrowUpCircle,
   Beer,
   BookOpen,
   Compass,
   Dumbbell,
-  GripVertical,
   Hammer,
   HeartHandshake,
   MessageSquareHeart,
+  PlusCircle,
   ScrollText,
   Stethoscope,
   Users,
+  X,
 } from 'lucide-react';
-import { LOUNGE_HABITS } from '../data/traits';
+import {
+  BASEMENT_BUILD_OPTIONS,
+  GUILD_ROOM_META,
+  SURFACE_BUILD_OPTIONS,
+  computeGuildRoomBuffs,
+} from '../data/guildRooms';
+import { GuildSceneRenderer } from '../engine/GuildSceneRenderer';
 import { computeStaffBuffs } from '../engine/readinessSeal';
-import { FACILITY_CAPACITIES, useGameStore } from '../store/useGameStore';
-import type { FacilityTarget, Mercenary, StaffRole } from '../types/game';
+import { useGameStore } from '../store/useGameStore';
+import type { FacilityTarget, GuildRoomState, Mercenary, StaffRole } from '../types/game';
+import { getNpcSpriteUrl } from '../utils/assetUrls';
 import { CharacterAvatar } from './CharacterAvatar';
+import { WaxSealStamp } from './WaxSealStamp';
+
+interface PopoverState {
+  roomId: string;
+  x: number;
+  y: number;
+}
 
 interface ContextMenuState {
   mercId: string;
   x: number;
   y: number;
 }
+
+const STAFF_NPC_KEY: Record<StaffRole, string> = {
+  instructor: 'npc_staff_instructor',
+  healer: 'npc_staff_healer',
+  blacksmith: 'npc_staff_blacksmith',
+  scout: 'npc_event_courier',
+  counselor: 'npc_staff_counselor',
+};
 
 const STAFF_ICON: Record<StaffRole, typeof Dumbbell> = {
   instructor: Dumbbell,
@@ -32,417 +56,325 @@ const STAFF_ICON: Record<StaffRole, typeof Dumbbell> = {
   counselor: HeartHandshake,
 };
 
+function roomToFacilityTarget(room: GuildRoomState): FacilityTarget | null {
+  if (room.type === 'lounge') return 'LOUNGE';
+  if (room.type === 'training') return 'TRAINING';
+  if (room.type === 'clinic') return 'CLINIC';
+  return null;
+}
+
 /**
- * GUILD 화면 — 3중 캐릭터 배정 UX (드래그 앤 드롭 + 우클릭 컨텍스트 메뉴 + 클릭-투-클릭):
- * - 좌측: 대기석(IDLE) + 전체 대기 용병 리스트 (드래그/우클릭/좌클릭 선택)
- * - 중앙: 3층 단면 시설 보드 (TRAINING / CLINIC / LOUNGE)
- * - 우측: 갈등 상담 중재 + 8대 스탯 연동 스태프 5직책 슬롯
+ * GUILD 탭 — 풀뷰 개미굴 길드 하우스 (PixiJS v8) + 하단 슬림 독 + 스태프/상담 드로어.
+ * - 기존 3중 배정 UX(드래그 앤 드롭 · 우클릭 컨텍스트 메뉴 · 클릭-투-클릭) 100% 유지
+ * - 방 클릭 팝오버에서 증축 / 업그레이드 / FORGE 열기
  */
 export function FacilityBoard() {
   const {
     roster,
     relationships,
     staffSlots,
+    guildRooms,
+    lastRoomFx,
     gold,
+    modal,
     assignMercenaryFacility,
+    assignInjuredToClinicBulk,
+    buildGuildRoom,
+    upgradeGuildRoom,
     adviseMercenary,
     openRosterForMercenary,
     mediateConflict,
+    setModal,
   } = useGameStore();
+
+  const hostRef = useRef<HTMLDivElement | null>(null);
+  const rendererRef = useRef<GuildSceneRenderer | null>(null);
 
   const [selectedMercId, setSelectedMercId] = useState<string | null>(null);
   const [draggingMercId, setDraggingMercId] = useState<string | null>(null);
-  const [dragOverZone, setDragOverZone] = useState<FacilityTarget | null>(null);
+  const [popover, setPopover] = useState<PopoverState | null>(null);
   const [contextMenu, setContextMenu] = useState<ContextMenuState | null>(null);
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [stampVisible, setStampVisible] = useState(false);
 
-  const staffBuffs = useMemo(
-    () => computeStaffBuffs(staffSlots, roster),
-    [staffSlots, roster]
-  );
+  const staffBuffs = useMemo(() => computeStaffBuffs(staffSlots, roster), [staffSlots, roster]);
+  const roomBuffs = useMemo(() => computeGuildRoomBuffs(guildRooms), [guildRooms]);
 
-  // 우클릭 컨텍스트 메뉴 바깥 클릭 & ESC 키 닫기
+  // PixiJS 개미굴 캔버스 초기화
   useEffect(() => {
-    if (!contextMenu) return;
-    const close = () => setContextMenu(null);
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setContextMenu(null);
-    };
-    window.addEventListener('click', close);
-    window.addEventListener('keydown', onKeyDown);
+    const hostEl = hostRef.current;
+    if (!hostEl) return;
+
+    const renderer = new GuildSceneRenderer({
+      onRoomClick: (roomId, clientX, clientY) => {
+        if (selectedMercIdRef.current) {
+          const targetRoom = roomsRef.current.find((r) => r.id === roomId);
+          const fTarget = targetRoom ? roomToFacilityTarget(targetRoom) : null;
+          if (fTarget) {
+            assignRef.current(selectedMercIdRef.current, fTarget);
+            setSelectedMercId(null);
+            return;
+          }
+        }
+        const popW = 280;
+        const popH = 260;
+        const x = Math.min(window.innerWidth - popW - 14, Math.max(14, clientX));
+        const y = Math.min(window.innerHeight - popH - 90, Math.max(70, clientY));
+        setPopover({ roomId, x, y });
+        setContextMenu(null);
+      },
+    });
+    rendererRef.current = renderer;
+
+    void renderer.init(hostEl, guildRooms, roster, relationships);
+
     return () => {
-      window.removeEventListener('click', close);
-      window.removeEventListener('keydown', onKeyDown);
+      renderer.destroy();
+      rendererRef.current = null;
     };
-  }, [contextMenu]);
+  }, []);
+
+  // ref로 최신 선택 상태/방 목록 참조 (캔버스 클릭 핸들러용)
+  const selectedMercIdRef = useRef<string | null>(null);
+  selectedMercIdRef.current = selectedMercId;
+  const roomsRef = useRef<GuildRoomState[]>(guildRooms);
+  roomsRef.current = guildRooms;
+  const assignRef = useRef(assignMercenaryFacility);
+  assignRef.current = assignMercenaryFacility;
+
+  // 상태 변경 시 캔버스 동기화
+  useEffect(() => {
+    rendererRef.current?.updateState(guildRooms, roster, relationships);
+  }, [guildRooms, roster, relationships]);
+
+  // 대형 모달 열림 시 캔버스 틱 일시정지
+  useEffect(() => {
+    rendererRef.current?.setPaused(modal !== 'none');
+  }, [modal]);
+
+  // 증축/업그레이드 먼지 폭발 + 도장 연출
+  useEffect(() => {
+    if (!lastRoomFx) return;
+    rendererRef.current?.spawnBuildDust(lastRoomFx.roomId);
+    setStampVisible(true);
+    const t = window.setTimeout(() => setStampVisible(false), 650);
+    return () => window.clearTimeout(t);
+  }, [lastRoomFx]);
+
+  // ESC / 외부 클릭으로 팝오버 및 메뉴 닫기
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setContextMenu(null);
+        setPopover(null);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
 
   const homeRoster = roster.filter((m) => !m.expeditionId);
-  const idleMercs = homeRoster.filter((m) => m.staffRole === null && m.facility === 'idle');
-  const trainingMercs = homeRoster.filter((m) => m.staffRole === null && m.facility === 'training');
-  const clinicMercs = homeRoster.filter((m) => m.staffRole === null && m.facility === 'clinic');
-  const loungeMercs = homeRoster.filter((m) => m.staffRole === null && m.facility === 'lounge');
-  const expeditionMercs = roster.filter((m) => Boolean(m.expeditionId));
-
   const conflicts = relationships.filter((r) => r.type === 'nemesis' || r.affinity < 0);
-  const selectedMerc = roster.find((m) => m.id === selectedMercId) ?? null;
+  const activeRoom = popover ? guildRooms.find((r) => r.id === popover.roomId) ?? null : null;
+  const contextMerc = contextMenu ? roster.find((m) => m.id === contextMenu.mercId) ?? null : null;
 
-  const isDragging = draggingMercId !== null;
-
-  // 드래그 시작/종료/드롭 공통 핸들러
-  const handleDragStart = (e: React.DragEvent, merc: Mercenary) => {
-    if (merc.expeditionId) {
-      e.preventDefault();
-      return;
-    }
-    e.dataTransfer.setData('text/plain', merc.id);
-    e.dataTransfer.effectAllowed = 'move';
-    setDraggingMercId(merc.id);
-    setSelectedMercId(merc.id);
-    setContextMenu(null);
-  };
-
-  const handleDragEnd = () => {
-    setDraggingMercId(null);
-    setDragOverZone(null);
-  };
-
-  const handleZoneDragOver = (e: React.DragEvent, target: FacilityTarget) => {
+  const handleCanvasDragOver = (e: React.DragEvent) => {
     e.preventDefault();
-    e.dataTransfer.dropEffect = 'move';
-    if (dragOverZone !== target) setDragOverZone(target);
+    const roomId = rendererRef.current?.getRoomIdAtClientPoint(e.clientX, e.clientY) ?? null;
+    rendererRef.current?.setHighlightRoom(roomId);
   };
 
-  const handleZoneDrop = (e: React.DragEvent, target: FacilityTarget) => {
+  const handleCanvasDrop = (e: React.DragEvent) => {
     e.preventDefault();
+    const roomId = rendererRef.current?.getRoomIdAtClientPoint(e.clientX, e.clientY) ?? null;
+    rendererRef.current?.setHighlightRoom(null);
     const mercId = e.dataTransfer.getData('text/plain') || draggingMercId;
-    if (mercId) {
-      assignMercenaryFacility(mercId, target);
+    if (mercId && roomId) {
+      const targetRoom = guildRooms.find((r) => r.id === roomId);
+      const fTarget = targetRoom ? roomToFacilityTarget(targetRoom) : null;
+      if (fTarget) assignMercenaryFacility(mercId, fTarget);
+      else if (targetRoom?.type === 'forge') setModal('forge');
     }
     setDraggingMercId(null);
-    setDragOverZone(null);
   };
 
-  // 클릭-투-클릭 배정: 선택된 용병이 있을 때 드롭 존 클릭 시 즉시 이동
-  const handleZoneClick = (target: FacilityTarget) => {
-    if (!selectedMercId) return;
-    assignMercenaryFacility(selectedMercId, target);
-    setSelectedMercId(null);
-  };
-
-  // 우클릭 컨텍스트 메뉴 열기 (화면 밖 넘침 방지)
   const handleMercContextMenu = (e: React.MouseEvent, merc: Mercenary) => {
     e.preventDefault();
     e.stopPropagation();
-    const menuW = 200;
-    const menuH = 260;
-    const x = Math.min(window.innerWidth - menuW - 12, Math.max(12, e.clientX));
-    const y = Math.min(window.innerHeight - menuH - 12, Math.max(12, e.clientY));
+    const x = Math.min(window.innerWidth - 210, Math.max(12, e.clientX));
+    const y = Math.min(window.innerHeight - 280, Math.max(12, e.clientY));
     setContextMenu({ mercId: merc.id, x, y });
   };
 
-  const dropZoneHighlight = (target: FacilityTarget) => {
-    if (!isDragging && !selectedMercId) return '';
-    if (dragOverZone === target) {
-      return 'ring-4 ring-amber-300 border-dashed border-amber-300 bg-amber-400/20';
-    }
-    if (isDragging) {
-      return 'ring-2 ring-amber-400 border-dashed bg-amber-500/10';
-    }
-    return 'ring-2 ring-amber-400/60';
-  };
-
-  const getStaffLiveBonus = (roleId: StaffRole): string => {
-    if (roleId === 'instructor') return `훈련 EXP +${staffBuffs.trainingExpBonusPct}%`;
-    if (roleId === 'healer') return `치료 회복 +${staffBuffs.clinicHealBonusPct}%`;
-    if (roleId === 'blacksmith') return `무기 ATK +${staffBuffs.weaponAtkBonusPct}%`;
-    if (roleId === 'scout')
-      return `행군 -${staffBuffs.travelTurnReduction}T · ?해독 ${staffBuffs.blindDecodeLevel}`;
-    return `케미 +${staffBuffs.chemiGainBonusPct}% · 중재 +${staffBuffs.mediationBonusAffinity}`;
-  };
-
-  const renderDraggableToken = (m: Mercenary, badgeText: string, badgeClass = 'bg-white text-[#160d07]') => {
-    const isSelected = selectedMercId === m.id;
-    return (
-      <div
-        key={m.id}
-        draggable={!m.expeditionId}
-        onDragStart={(e) => handleDragStart(e, m)}
-        onDragEnd={handleDragEnd}
-        onContextMenu={(e) => handleMercContextMenu(e, m)}
-        onClick={(e) => {
-          e.stopPropagation();
-          setSelectedMercId((cur) => (cur === m.id ? null : m.id));
-        }}
-        className={`group flex cursor-grab flex-col items-center rounded-xl p-1 transition active:cursor-grabbing ${
-          isSelected ? 'scale-105 bg-amber-400/30 ring-2 ring-white' : 'hover:scale-105'
-        }`}
-        title="드래그·클릭으로 배정, 우클릭으로 빠른 메뉴"
-      >
-        <span
-          className={`mb-1 rounded-full border-2 border-[#160d07] px-2 py-0.5 text-[10px] font-black shadow ${badgeClass}`}
-        >
-          {badgeText}
-        </span>
-        <CharacterAvatar raceId={m.raceId} classId={m.classId} name={m.name} size="sm" shape="circle" />
-        <span className="mt-0.5 rounded bg-[#160d07]/90 px-1.5 py-0.5 text-[10px] font-black text-amber-100">
-          {m.name} Lv.{m.level}
-        </span>
-      </div>
-    );
-  };
-
-  const contextMerc = contextMenu ? roster.find((m) => m.id === contextMenu.mercId) ?? null : null;
-
   return (
-    <div className="mx-auto flex max-w-7xl flex-col gap-3">
-      {/* 상단 3중 조작 안내 & 클릭 선택 배너 */}
-      <div className="wood-frame flex flex-wrap items-center justify-between gap-2 rounded-xl px-4 py-2 text-xs">
-        <div className="flex items-center gap-2 font-bold text-amber-100">
-          <GripVertical className="h-4 w-4 text-amber-400" />
-          <span>
-            <strong>3중 배정:</strong> 용병 카드를 <strong>드래그 앤 드롭</strong>, <strong>우클릭 메뉴</strong>, 또는{' '}
-            <strong>클릭 선택 → 시설/스태프 클릭</strong>으로 이동할 수 있습니다.
+    <div className="relative flex h-[calc(100dvh-96px)] w-full flex-col gap-2 overflow-hidden">
+      {/* 상단 미니 상태 바 */}
+      <div className="wood-frame flex shrink-0 flex-wrap items-center justify-between gap-2 rounded-xl px-3.5 py-1.5 text-[11px]">
+        <div className="flex flex-wrap items-center gap-2 font-bold text-amber-100">
+          <span>🏰 <strong>개미굴 길드 하우스</strong> (휠 줌 · 드래그 팬 · 방 클릭 증축/업그레이드)</span>
+          <span className="rounded bg-[#24160d] px-2 py-0.5 text-amber-300">
+            정원 {roster.length}/{roomBuffs.maxRosterCap}
           </span>
+          <span className="rounded bg-[#24160d] px-2 py-0.5 text-emerald-300">
+            보급 파우치 {roomBuffs.supplySlots}칸
+          </span>
+          {roomBuffs.blackmarketUnlocked && (
+            <span className="rounded bg-purple-900 px-2 py-0.5 text-purple-200">
+              암시장 개방
+            </span>
+          )}
         </div>
-        {selectedMerc && (
-          <div className="flex items-center gap-2 rounded-lg border-2 border-amber-300 bg-amber-500/20 px-3 py-1 font-black text-amber-200">
-            <span>선택됨: {selectedMerc.name} — 이동할 구역을 클릭하세요</span>
-            <button
-              type="button"
-              onClick={() => setSelectedMercId(null)}
-              className="rounded bg-[#160d07] px-1.5 py-0.5 text-[10px] text-white"
-            >
+        {selectedMercId && (
+          <div className="flex items-center gap-2 rounded-lg border border-amber-300 bg-amber-500/25 px-2.5 py-0.5 font-black text-amber-200">
+            <span>선택됨: {roster.find((m) => m.id === selectedMercId)?.name} — 방을 클릭해 배치</span>
+            <button type="button" onClick={() => setSelectedMercId(null)} className="rounded bg-[#160d07] px-1.5">
               취소
             </button>
           </div>
         )}
       </div>
 
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
-        {/* 좌측 3컬럼: 대기석(IDLE) 드롭존 + 전체 로스터 현황 */}
-        <aside
-          onDragOver={(e) => handleZoneDragOver(e, 'IDLE')}
-          onDragLeave={() => setDragOverZone(null)}
-          onDrop={(e) => handleZoneDrop(e, 'IDLE')}
-          onClick={() => handleZoneClick('IDLE')}
-          className={`wood-frame flex flex-col gap-2.5 rounded-2xl p-2.5 transition lg:col-span-3 ${dropZoneHighlight('IDLE')}`}
-        >
-          <div className="flex items-center justify-between px-1">
-            <span className="text-xs font-black text-amber-200">
-              대기석 IDLE ({idleMercs.length}명)
-            </span>
-            <span className="text-[10px] text-stone-400">여기로 드롭해 복귀</span>
+      {/* 중앙 85~90% 풀뷰 PixiJS 캔버스 */}
+      <div
+        onDragOver={handleCanvasDragOver}
+        onDragLeave={() => rendererRef.current?.setHighlightRoom(null)}
+        onDrop={handleCanvasDrop}
+        className="wood-frame relative min-h-0 flex-1 overflow-hidden rounded-2xl"
+      >
+        <div ref={hostRef} className="h-full w-full" />
+
+        {stampVisible && (
+          <div className="pointer-events-none absolute left-1/2 top-1/2 z-30 -translate-x-1/2 -translate-y-1/2">
+            <WaxSealStamp stampId="approve" size={140} />
           </div>
+        )}
 
-          <div className="max-h-[530px] space-y-2 overflow-y-auto pr-1">
-            {homeRoster.map((merc) => {
-              const active = merc.id === selectedMercId;
-              const hpPct = Math.max(15, 100 - merc.injury);
-              const stamPct = Math.max(5, 100 - merc.fatigue);
-              const locLabel = merc.staffRole
-                ? staffSlots.find((s) => s.roleId === merc.staffRole)?.roleTitle ?? '스태프'
-                : merc.facility === 'training'
-                ? '훈련장'
-                : merc.facility === 'clinic'
-                ? '치료소'
-                : merc.facility === 'lounge'
-                ? '라운지'
-                : '대기석';
-
-              return (
-                <div
-                  key={merc.id}
-                  draggable
-                  onDragStart={(e) => handleDragStart(e, merc)}
-                  onDragEnd={handleDragEnd}
-                  onContextMenu={(e) => handleMercContextMenu(e, merc)}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    setSelectedMercId((cur) => (cur === merc.id ? null : merc.id));
-                  }}
-                  className={`parchment-card flex cursor-grab items-center gap-2.5 rounded-xl p-2 text-left transition active:cursor-grabbing ${
-                    active ? 'ring-3 ring-white shadow-[0_0_0_4px_rgba(251,191,36,0.9)]' : 'hover:brightness-105'
-                  }`}
-                >
-                  <CharacterAvatar
-                    raceId={merc.raceId}
-                    classId={merc.classId}
-                    name={merc.name}
-                    size="sm"
-                  />
-                  <div className="min-w-0 flex-1 space-y-1">
-                    <div className="flex items-center justify-between gap-1">
-                      <span className="truncate text-xs font-black">{merc.name}</span>
-                      <span
-                        className={`shrink-0 rounded px-1.5 py-0.5 text-[9px] font-black ${
-                          merc.staffRole
-                            ? 'bg-emerald-800 text-emerald-100'
-                            : merc.facility === 'idle'
-                            ? 'bg-stone-700 text-stone-200'
-                            : 'bg-[#2a1d14] text-amber-200'
-                        }`}
-                      >
-                        {locLabel}
-                      </span>
-                    </div>
-                    <div className="h-1.5 w-full overflow-hidden rounded-full border border-[#160d07] bg-stone-800">
-                      <div className="h-full bg-emerald-500" style={{ width: `${hpPct}%` }} />
-                    </div>
-                    <div className="h-1.5 w-full overflow-hidden rounded-full border border-[#160d07] bg-stone-800">
-                      <div className="h-full bg-amber-400" style={{ width: `${stamPct}%` }} />
-                    </div>
-                  </div>
+        {/* 방 클릭 팝오버 */}
+        {activeRoom && (
+          <div
+            style={{ left: Math.max(12, Math.min(popover!.x - 60, 880)), top: 16 }}
+            className="wood-frame absolute z-30 w-72 rounded-2xl p-3 text-xs shadow-2xl"
+          >
+            <div className="flex items-start justify-between gap-2 border-b border-amber-900/60 pb-2">
+              <div>
+                <div className="text-sm font-black text-amber-200">
+                  {GUILD_ROOM_META[activeRoom.type].name}
+                  {activeRoom.type !== 'excavation' && ` Lv.${activeRoom.level}`}
                 </div>
-              );
-            })}
-
-            {expeditionMercs.map((merc) => (
-              <div
-                key={merc.id}
-                onContextMenu={(e) => handleMercContextMenu(e, merc)}
-                className="flex items-center justify-between rounded-xl border-2 border-[#160d07] bg-[#1a110b] px-2.5 py-2 opacity-60"
+                <div className="mt-0.5 text-[10px] text-stone-300">
+                  {GUILD_ROOM_META[activeRoom.type].description}
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPopover(null)}
+                className="rounded-lg bg-[#160d07] p-1 text-stone-300 hover:text-white"
               >
-                <div className="flex items-center gap-2">
-                  <CharacterAvatar raceId={merc.raceId} classId={merc.classId} name={merc.name} size="xs" />
-                  <span className="text-xs font-bold text-stone-300">{merc.name}</span>
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            {activeRoom.type === 'excavation' ? (
+              <div className="mt-2.5 space-y-1.5">
+                <div className="text-[10px] font-black text-amber-300">
+                  {activeRoom.floor < 0 ? '지하 증축 빌드 트리 (택1)' : '지상 증축 시설 선택'}
                 </div>
-                <span className="rounded bg-sky-900 px-1.5 py-0.5 text-[10px] font-black text-sky-200">
-                  원정 중
-                </span>
+                {(activeRoom.floor < 0 ? BASEMENT_BUILD_OPTIONS : SURFACE_BUILD_OPTIONS).map((rt) => {
+                  const m = GUILD_ROOM_META[rt];
+                  return (
+                    <button
+                      key={rt}
+                      type="button"
+                      disabled={gold < m.buildCost}
+                      onClick={() => {
+                        if (buildGuildRoom(activeRoom.id, rt)) setPopover(null);
+                      }}
+                      className="flex w-full items-center justify-between rounded-xl border-2 border-[#160d07] bg-[#f4e5c4] px-2.5 py-2 text-left text-[#23150b] transition hover:brightness-105 disabled:opacity-45"
+                    >
+                      <div>
+                        <div className="flex items-center gap-1 font-black">
+                          <PlusCircle className="h-3.5 w-3.5 text-emerald-700" /> {m.name}
+                        </div>
+                        <div className="text-[9px] text-stone-700">{m.description}</div>
+                      </div>
+                      <span className="shrink-0 font-mono font-black text-amber-900">
+                        {m.buildCost}G
+                      </span>
+                    </button>
+                  );
+                })}
               </div>
-            ))}
-          </div>
-        </aside>
+            ) : (
+              <div className="mt-2.5 space-y-2">
+                <div className="flex items-center justify-between rounded-lg bg-[#24160d] px-2.5 py-1.5 text-[11px] font-bold">
+                  <span>수용 인원</span>
+                  <span className="font-mono text-amber-300">Lv.{activeRoom.level} · {activeRoom.capacity}명</span>
+                </div>
 
-        {/* 중앙 5컬럼: 3층 단면 시설 드롭 보드 (TRAINING / CLINIC / LOUNGE) */}
-        <section className="wood-frame flex flex-col gap-3 rounded-2xl p-3 lg:col-span-5">
-          {/* 1층: TRAINING */}
-          <div
-            onDragOver={(e) => handleZoneDragOver(e, 'TRAINING')}
-            onDragLeave={() => setDragOverZone(null)}
-            onDrop={(e) => handleZoneDrop(e, 'TRAINING')}
-            onClick={() => handleZoneClick('TRAINING')}
-            className={`relative flex min-h-[164px] cursor-pointer flex-col justify-between overflow-hidden rounded-xl border-[3px] border-[#160d07] p-3 transition ${dropZoneHighlight('TRAINING')}`}
-            style={{
-              background: 'linear-gradient(180deg, #8db7c8 0%, #c8d7c5 38%, #8d9c69 39%, #6d7b4d 100%)',
-            }}
-          >
-            <div className="flex items-center justify-between">
-              <span className="ribbon-banner flex items-center gap-1.5 rounded-lg px-3 py-0.5 text-xs font-black tracking-wider">
-                <Dumbbell className="h-3.5 w-3.5" /> TRAINING ({trainingMercs.length}/{FACILITY_CAPACITIES.training})
+                {activeRoom.level < 3 ? (
+                  <button
+                    type="button"
+                    disabled={gold < GUILD_ROOM_META[activeRoom.type].upgradeCosts[activeRoom.level - 1]}
+                    onClick={() => {
+                      if (upgradeGuildRoom(activeRoom.id)) setPopover(null);
+                    }}
+                    className="brass-btn flex min-h-[40px] w-full items-center justify-center gap-1.5 rounded-xl font-black disabled:opacity-40"
+                  >
+                    <ArrowUpCircle className="h-4 w-4" />
+                    업그레이드 Lv.{activeRoom.level + 1} (
+                    {GUILD_ROOM_META[activeRoom.type].upgradeCosts[activeRoom.level - 1]}G)
+                  </button>
+                ) : (
+                  <div className="rounded-lg bg-emerald-950/70 py-1.5 text-center font-black text-emerald-300">
+                    최대 레벨 (Lv.3) 달성!
+                  </div>
+                )}
+
+                {activeRoom.type === 'forge' && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPopover(null);
+                      setModal('forge');
+                    }}
+                    className="steel-btn flex min-h-[38px] w-full items-center justify-center gap-1.5 rounded-xl font-black"
+                  >
+                    <Hammer className="h-4 w-4" /> 유품 대장간 열기
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* 우측 슬라이드 스태프 / 상담 드로어 */}
+        {drawerOpen && (
+          <aside className="wood-frame absolute bottom-2 right-2 top-2 z-30 flex w-80 flex-col gap-2 overflow-y-auto rounded-2xl p-3 shadow-2xl">
+            <div className="flex items-center justify-between border-b border-amber-900/50 pb-1.5">
+              <span className="flex items-center gap-1.5 text-xs font-black text-amber-200">
+                <Users className="h-4 w-4 text-amber-400" /> 스태프 5직책 & 갈등 상담
               </span>
-              {staffBuffs.trainingExpBonusPct > 0 && (
-                <span className="rounded-md border border-[#160d07] bg-amber-300 px-2 py-0.5 text-[10px] font-black text-[#1c1006]">
-                  교관 EXP +{staffBuffs.trainingExpBonusPct}%
-                </span>
-              )}
+              <button
+                type="button"
+                onClick={() => setDrawerOpen(false)}
+                className="rounded bg-[#160d07] p-1 text-stone-300 hover:text-white"
+              >
+                <X className="h-4 w-4" />
+              </button>
             </div>
 
-            <div className="my-2 flex flex-wrap items-end justify-center gap-3">
-              {trainingMercs.length === 0 ? (
-                <span className="rounded-lg bg-black/50 px-3 py-1.5 text-xs font-bold text-amber-100">
-                  여기로 드래그하거나 선택 후 클릭하여 훈련장 배정
-                </span>
-              ) : (
-                trainingMercs.map((m) => renderDraggableToken(m, `⚔️ EXP ${m.exp}%`))
-              )}
-            </div>
-          </div>
-
-          {/* 2층: CLINIC */}
-          <div
-            onDragOver={(e) => handleZoneDragOver(e, 'CLINIC')}
-            onDragLeave={() => setDragOverZone(null)}
-            onDrop={(e) => handleZoneDrop(e, 'CLINIC')}
-            onClick={() => handleZoneClick('CLINIC')}
-            className={`relative flex min-h-[164px] cursor-pointer flex-col justify-between overflow-hidden rounded-xl border-[3px] border-[#160d07] p-3 transition ${dropZoneHighlight('CLINIC')}`}
-            style={{
-              background: 'linear-gradient(180deg, #d7c3a0 0%, #c1a37b 52%, #8e6742 53%, #6f4d2e 100%)',
-            }}
-          >
-            <div className="flex items-center justify-between">
-              <span className="ribbon-banner flex items-center gap-1.5 rounded-lg px-3 py-0.5 text-xs font-black tracking-wider">
-                <Stethoscope className="h-3.5 w-3.5 text-emerald-700" /> CLINIC ({clinicMercs.length}/{FACILITY_CAPACITIES.clinic})
-              </span>
-              {staffBuffs.clinicHealBonusPct > 0 && (
-                <span className="rounded-md border border-[#160d07] bg-emerald-300 px-2 py-0.5 text-[10px] font-black text-emerald-950">
-                  치유사 회복 +{staffBuffs.clinicHealBonusPct}%
-                </span>
-              )}
-            </div>
-
-            <div className="my-2 flex flex-wrap items-end justify-center gap-3">
-              {clinicMercs.length === 0 ? (
-                <span className="rounded-lg bg-black/50 px-3 py-1.5 text-xs font-bold text-emerald-100">
-                  여기로 드래그하거나 클릭하여 치료소 배정
-                </span>
-              ) : (
-                clinicMercs.map((m) =>
-                  renderDraggableToken(
-                    m,
-                    `💚 부상 ${m.injury}% / 피로 ${m.fatigue}%`,
-                    'bg-emerald-100 text-emerald-950'
-                  )
-                )
-              )}
-            </div>
-          </div>
-
-          {/* 3층: LOUNGE */}
-          <div
-            onDragOver={(e) => handleZoneDragOver(e, 'LOUNGE')}
-            onDragLeave={() => setDragOverZone(null)}
-            onDrop={(e) => handleZoneDrop(e, 'LOUNGE')}
-            onClick={() => handleZoneClick('LOUNGE')}
-            className={`relative flex min-h-[164px] cursor-pointer flex-col justify-between overflow-hidden rounded-xl border-[3px] border-[#160d07] p-3 transition ${dropZoneHighlight('LOUNGE')}`}
-            style={{
-              background: 'linear-gradient(180deg, #6f492a 0%, #52331b 55%, #3d2412 56%, #2b180c 100%)',
-            }}
-          >
-            <div className="flex items-center justify-between">
-              <span className="ribbon-banner flex items-center gap-1.5 rounded-lg px-3 py-0.5 text-xs font-black tracking-wider">
-                <Beer className="h-3.5 w-3.5 text-amber-700" /> LOUNGE ({loungeMercs.length}/{FACILITY_CAPACITIES.lounge})
-              </span>
-              {staffBuffs.chemiGainBonusPct > 0 && (
-                <span className="rounded-md border border-[#160d07] bg-pink-300 px-2 py-0.5 text-[10px] font-black text-pink-950">
-                  상담가 케미 +{staffBuffs.chemiGainBonusPct}%
-                </span>
-              )}
-            </div>
-
-            <div className="my-2 flex flex-wrap items-end justify-center gap-3">
-              {loungeMercs.length === 0 ? (
-                <span className="rounded-lg bg-black/50 px-3 py-1.5 text-xs font-bold text-amber-100">
-                  라운지에 용병을 배정하면 습관별 자율 행동을 합니다
-                </span>
-              ) : (
-                loungeMercs.map((m) =>
-                  renderDraggableToken(
-                    m,
-                    LOUNGE_HABITS[m.personality.loungeHabit].bubble ?? '💬 휴식'
-                  )
-                )
-              )}
-            </div>
-          </div>
-        </section>
-
-        {/* 우측 4컬럼: 갈등 상담 중재 + 8대 스탯 연동 스태프 5슬롯 (드래그/클릭 드롭 가능!) */}
-        <aside className="flex flex-col gap-3 lg:col-span-4">
-          {/* 상단 갈등 상담 중재 */}
-          <div className="wood-frame rounded-2xl p-2.5">
-            <div className="parchment-board rounded-xl p-3">
-              <div className="mb-2 flex items-center justify-between text-xs font-black text-[#4d341b]">
+            {/* 갈등 상담 중재 */}
+            <div className="parchment-board rounded-xl p-2.5 text-xs">
+              <div className="mb-1 flex items-center justify-between font-black text-[#4d341b]">
                 <span className="flex items-center gap-1">
-                  <HeartHandshake className="h-4 w-4 text-rose-700" />
-                  갈등 상담 중재
+                  <HeartHandshake className="h-3.5 w-3.5 text-rose-700" /> 갈등 중재
                 </span>
-                <span className="text-[10px] text-stone-600">
-                  효율 +{30 + staffBuffs.mediationBonusAffinity}
+                <span className="text-[10px]">
+                  효율 +{30 + staffBuffs.mediationBonusAffinity + Math.round(roomBuffs.counselingBonusPct * 0.5)}
                 </span>
               </div>
-
               {conflicts.length === 0 ? (
-                <div className="py-3 text-center text-xs font-bold text-stone-600">
+                <div className="py-2 text-center text-[11px] font-bold text-stone-600">
                   갈등 중인 용병이 없습니다
                 </div>
               ) : (
@@ -452,19 +384,14 @@ export function FacilityBoard() {
                   if (!a || !b) return null;
                   return (
                     <div key={rel.id} className="flex items-center justify-between gap-2">
-                      <div className="flex items-center gap-1.5">
-                        <CharacterAvatar raceId={a.raceId} classId={a.classId} name={a.name} size="xs" shape="circle" />
-                        <ScrollText className="h-4 w-4 text-emerald-700" />
-                        <CharacterAvatar raceId={b.raceId} classId={b.classId} name={b.name} size="xs" shape="circle" />
-                        <div className="text-[11px] font-black text-rose-900">
-                          {a.name}↔{b.name} ({rel.affinity})
-                        </div>
-                      </div>
+                      <span className="font-black text-rose-900">
+                        {a.name}↔{b.name} ({rel.affinity})
+                      </span>
                       <button
                         type="button"
                         disabled={gold < 50}
                         onClick={() => mediateConflict(rel.id)}
-                        className="brass-btn min-h-[38px] shrink-0 rounded-lg px-2.5 text-[11px] font-black disabled:opacity-40"
+                        className="brass-btn rounded-lg px-2 py-1 text-[10px] font-black disabled:opacity-40"
                       >
                         중재 -50G
                       </button>
@@ -473,103 +400,141 @@ export function FacilityBoard() {
                 })
               )}
             </div>
-          </div>
 
-          {/* 하단 스태프 5직책 드롭 슬롯 (8대 스탯 실시간 버프 연동) */}
-          <div className="wood-frame flex-1 rounded-2xl p-2.5">
-            <div className="mb-2 flex items-center justify-between px-1">
-              <span className="flex items-center gap-1.5 text-xs font-black text-amber-200">
-                <Users className="h-4 w-4 text-amber-400" />
-                스태프 5직책 (드래그·클릭 배치)
-              </span>
-              <span className="text-[10px] text-stone-400">8대 스탯 비례 버프</span>
-            </div>
-
-            <div className="space-y-2">
+            {/* 스태프 5직책 */}
+            <div className="space-y-1.5">
               {staffSlots.map((slot) => {
                 const Icon = STAFF_ICON[slot.roleId];
                 const assigned = slot.assignedMercId
                   ? roster.find((m) => m.id === slot.assignedMercId) ?? null
                   : null;
-                const liveBonus = getStaffLiveBonus(slot.roleId);
-
                 return (
                   <div
                     key={slot.roleId}
-                    onDragOver={(e) => handleZoneDragOver(e, slot.roleId)}
-                    onDragLeave={() => setDragOverZone(null)}
-                    onDrop={(e) => handleZoneDrop(e, slot.roleId)}
-                    onClick={() => handleZoneClick(slot.roleId)}
-                    className={`parchment-card flex min-h-[68px] cursor-pointer items-center justify-between gap-2 rounded-xl px-3 py-2 transition ${dropZoneHighlight(
-                      slot.roleId
-                    )}`}
+                    onClick={() => {
+                      if (selectedMercId) {
+                        assignMercenaryFacility(selectedMercId, slot.roleId);
+                        setSelectedMercId(null);
+                      }
+                    }}
+                    className="parchment-card flex cursor-pointer items-center justify-between gap-2 rounded-xl px-2.5 py-1.5"
                   >
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-center gap-1.5">
-                        <Icon className="h-4 w-4 shrink-0 text-amber-800" />
-                        <span className="text-xs font-black">{slot.roleTitle}</span>
-                        <span className="rounded bg-[#2a1c12] px-1.5 py-0.5 font-mono text-[9px] font-black text-amber-200">
-                          {slot.statKeys.map((k) => k.toUpperCase()).join('+')}
-                        </span>
-                      </div>
-                      <div className="mt-0.5 text-[10px] font-bold text-stone-700">
-                        {assigned ? (
-                          <span className="text-emerald-800">{liveBonus}</span>
-                        ) : (
-                          <span>{slot.description}</span>
-                        )}
+                    <div className="flex min-w-0 items-center gap-1.5">
+                      <img
+                        src={getNpcSpriteUrl(STAFF_NPC_KEY[slot.roleId])}
+                        alt=""
+                        className="h-7 w-7 shrink-0 rounded-full border border-[#160d07] bg-[#24160d] object-contain"
+                      />
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1 text-[11px] font-black">
+                          <Icon className="h-3 w-3 text-amber-800" />
+                          {slot.roleTitle}
+                        </div>
+                        <div className="truncate text-[9px] text-stone-700">{slot.description}</div>
                       </div>
                     </div>
-
                     {assigned ? (
-                      <div
-                        draggable
-                        onDragStart={(e) => handleDragStart(e, assigned)}
-                        onDragEnd={handleDragEnd}
-                        onContextMenu={(e) => handleMercContextMenu(e, assigned)}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          setSelectedMercId((cur) => (cur === assigned.id ? null : assigned.id));
-                        }}
-                        className={`flex shrink-0 cursor-grab items-center gap-1.5 rounded-lg border-2 border-[#160d07] bg-[#f8edd7] px-2 py-1 ${
-                          selectedMercId === assigned.id ? 'ring-2 ring-amber-500' : ''
-                        }`}
-                      >
-                        <CharacterAvatar
-                          raceId={assigned.raceId}
-                          classId={assigned.classId}
-                          name={assigned.name}
-                          size="xs"
-                          shape="circle"
-                        />
-                        <div className="text-left">
-                          <div className="text-[11px] font-black">{assigned.name}</div>
-                          <div className="font-mono text-[9px] font-bold text-amber-900">
-                            {slot.statKeys.map((k) => `${k.toUpperCase()} ${assigned.stats[k]}`).join(' ')}
-                          </div>
-                        </div>
-                      </div>
+                      <span className="shrink-0 rounded bg-emerald-800 px-1.5 py-0.5 text-[10px] font-black text-white">
+                        {assigned.name}
+                      </span>
                     ) : (
-                      <div className="flex h-10 w-24 shrink-0 items-center justify-center rounded-lg border-2 border-dashed border-[#8a6d45] text-[10px] font-black text-[#7d623e]">
-                        + 용병 배치
-                      </div>
+                      <span className="shrink-0 rounded border border-dashed border-[#8a6d45] px-1.5 py-0.5 text-[9px] font-black text-[#7d623e]">
+                        + 배치
+                      </span>
                     )}
                   </div>
                 );
               })}
             </div>
-          </div>
-        </aside>
+          </aside>
+        )}
       </div>
 
-      {/* 우클릭 커스텀 컨텍스트 메뉴 */}
+      {/* 하단 슬림 독 (대기 용병 스트립 + 부상자 일괄 의무실 + 스태프/상담 드로어 토글) */}
+      <div className="wood-frame flex shrink-0 items-center justify-between gap-2 rounded-2xl px-3 py-1.5">
+        <div className="flex min-w-0 flex-1 items-center gap-2 overflow-x-auto pb-0.5">
+          {homeRoster.map((m) => {
+            const active = selectedMercId === m.id;
+            const locBadge = m.staffRole
+              ? '스태프'
+              : m.facility === 'training'
+              ? '훈련'
+              : m.facility === 'clinic'
+              ? '의무'
+              : m.facility === 'lounge'
+              ? '라운지'
+              : '대기';
+            return (
+              <div
+                key={m.id}
+                draggable
+                onDragStart={(e) => {
+                  e.dataTransfer.setData('text/plain', m.id);
+                  setDraggingMercId(m.id);
+                  setSelectedMercId(m.id);
+                }}
+                onDragEnd={() => {
+                  setDraggingMercId(null);
+                  rendererRef.current?.setHighlightRoom(null);
+                }}
+                onContextMenu={(e) => handleMercContextMenu(e, m)}
+                onClick={() => setSelectedMercId((cur) => (cur === m.id ? null : m.id))}
+                className={`flex shrink-0 cursor-grab items-center gap-1.5 rounded-xl border-2 px-2 py-1 transition active:cursor-grabbing ${
+                  active
+                    ? 'border-amber-300 bg-amber-100 text-[#160d07]'
+                    : 'border-[#160d07] bg-[#f4e5c4] text-[#23150b] hover:brightness-105'
+                }`}
+              >
+                <CharacterAvatar
+                  id={m.id}
+                  raceId={m.raceId}
+                  classId={m.classId}
+                  name={m.name}
+                  personality={m.personality}
+                  fatigue={m.fatigue}
+                  injury={m.injury}
+                  facility={m.facility}
+                  size="xs"
+                  shape="circle"
+                />
+                <div className="text-left">
+                  <div className="text-[10px] font-black leading-tight">{m.name}</div>
+                  <div className="flex items-center gap-1 text-[9px] font-bold text-stone-700">
+                    <span>{locBadge}</span>
+                    {m.injury > 0 && <span className="text-rose-700">부상{m.injury}</span>}
+                  </div>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+
+        <div className="flex shrink-0 items-center gap-1.5">
+          <button
+            type="button"
+            onClick={assignInjuredToClinicBulk}
+            className="flex min-h-[40px] items-center gap-1 rounded-xl border-2 border-[#160d07] bg-emerald-700 px-3 text-[11px] font-black text-white shadow hover:brightness-110"
+          >
+            <Stethoscope className="h-3.5 w-3.5" /> 부상자 일괄 의무실
+          </button>
+          <button
+            type="button"
+            onClick={() => setDrawerOpen((o) => !o)}
+            className="brass-btn flex min-h-[40px] items-center gap-1 rounded-xl px-3 text-[11px] font-black"
+          >
+            <ScrollText className="h-3.5 w-3.5" /> 스태프/상담
+          </button>
+        </div>
+      </div>
+
+      {/* 우클릭 컨텍스트 메뉴 */}
       {contextMenu && contextMerc && (
         <div
           onClick={(e) => e.stopPropagation()}
           style={{ left: contextMenu.x, top: contextMenu.y }}
-          className="wood-frame fixed z-50 w-52 overflow-hidden rounded-xl p-1.5 text-xs shadow-2xl"
+          className="wood-frame fixed z-50 w-48 overflow-hidden rounded-xl p-1.5 text-xs shadow-2xl"
         >
-          <div className="border-b border-amber-900/50 px-2.5 py-1.5 font-black text-amber-200">
+          <div className="border-b border-amber-900/50 px-2.5 py-1 font-black text-amber-200">
             {contextMerc.name} 빠른 명령
           </div>
           <div className="mt-1 flex flex-col gap-0.5">
@@ -579,7 +544,7 @@ export function FacilityBoard() {
                 assignMercenaryFacility(contextMerc.id, 'TRAINING');
                 setContextMenu(null);
               }}
-              className="flex items-center gap-2 rounded-lg px-2.5 py-2 text-left font-bold text-amber-100 hover:bg-amber-500/20"
+              className="flex items-center gap-2 rounded-lg px-2 py-1.5 text-left font-bold text-amber-100 hover:bg-amber-500/20"
             >
               <Dumbbell className="h-3.5 w-3.5 text-amber-400" /> 훈련장 배정
             </button>
@@ -589,9 +554,9 @@ export function FacilityBoard() {
                 assignMercenaryFacility(contextMerc.id, 'CLINIC');
                 setContextMenu(null);
               }}
-              className="flex items-center gap-2 rounded-lg px-2.5 py-2 text-left font-bold text-amber-100 hover:bg-amber-500/20"
+              className="flex items-center gap-2 rounded-lg px-2 py-1.5 text-left font-bold text-amber-100 hover:bg-amber-500/20"
             >
-              <Stethoscope className="h-3.5 w-3.5 text-emerald-400" /> 치료소 배정
+              <Stethoscope className="h-3.5 w-3.5 text-emerald-400" /> 의무실 배정
             </button>
             <button
               type="button"
@@ -599,28 +564,17 @@ export function FacilityBoard() {
                 assignMercenaryFacility(contextMerc.id, 'LOUNGE');
                 setContextMenu(null);
               }}
-              className="flex items-center gap-2 rounded-lg px-2.5 py-2 text-left font-bold text-amber-100 hover:bg-amber-500/20"
+              className="flex items-center gap-2 rounded-lg px-2 py-1.5 text-left font-bold text-amber-100 hover:bg-amber-500/20"
             >
               <Beer className="h-3.5 w-3.5 text-sky-400" /> 라운지 휴식
             </button>
             <button
               type="button"
               onClick={() => {
-                assignMercenaryFacility(contextMerc.id, 'IDLE');
-                setContextMenu(null);
-              }}
-              className="flex items-center gap-2 rounded-lg px-2.5 py-2 text-left font-bold text-amber-100 hover:bg-amber-500/20"
-            >
-              <Users className="h-3.5 w-3.5 text-stone-300" /> 대기석으로 복귀
-            </button>
-            <div className="my-0.5 border-t border-amber-900/40" />
-            <button
-              type="button"
-              onClick={() => {
                 adviseMercenary(contextMerc.id);
                 setContextMenu(null);
               }}
-              className="flex items-center gap-2 rounded-lg px-2.5 py-2 text-left font-bold text-pink-200 hover:bg-pink-500/20"
+              className="flex items-center gap-2 rounded-lg px-2 py-1.5 text-left font-bold text-pink-200 hover:bg-pink-500/20"
             >
               <MessageSquareHeart className="h-3.5 w-3.5 text-pink-400" /> 면담 · 조언
             </button>
@@ -630,9 +584,9 @@ export function FacilityBoard() {
                 openRosterForMercenary(contextMerc.id);
                 setContextMenu(null);
               }}
-              className="flex items-center gap-2 rounded-lg px-2.5 py-2 text-left font-bold text-amber-200 hover:bg-amber-500/20"
+              className="flex items-center gap-2 rounded-lg px-2 py-1.5 text-left font-bold text-amber-200 hover:bg-amber-500/20"
             >
-              <BookOpen className="h-3.5 w-3.5 text-amber-300" /> 상세 보기 (ROSTER 이동)
+              <BookOpen className="h-3.5 w-3.5 text-amber-300" /> ROSTER 상세
             </button>
           </div>
         </div>

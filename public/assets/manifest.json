@@ -1,6 +1,6 @@
 {
-  "version": "1.0.0",
-  "totalExpected": 157,
+  "version": "3.1.0",
+  "totalExpected": 311,
   "assets": {
     "tiles/tile_forest": {
       "file": "tiles/tile_forest.png",
@@ -76,6 +76,276 @@
         256,
         256
       ]
+    },
+    "backgrounds/bg_world_map": {
+      "file": "backgrounds/bg_world_map.png",
+      "size": [
+        1920,
+        1080
+      ],
+      "mode": "bg_clean_16_9",
+      "source": "대륙 원정 지도 순수 배경.png",
+      "watermark_patch": [
+        2473,
+        1346,
+        215,
+        166
+      ]
+    },
+    "backgrounds/bg_guild_interior": {
+      "file": "backgrounds/bg_guild_interior.png",
+      "size": [
+        1920,
+        1080
+      ],
+      "mode": "bg_clean_16_9",
+      "source": "길드 내부 4시설 횡단면 순수 배경.png",
+      "watermark_patch": [
+        2473,
+        1346,
+        215,
+        166
+      ]
+    },
+    "guild_rooms/room_lounge": {
+      "file": "guild_rooms/room_lounge.png",
+      "size": [
+        640,
+        360
+      ],
+      "mode": "room_tile_clean",
+      "source": "길드 내부 4시설 횡단면 순수 배경.png",
+      "fallbackFromInteriorBg": true
+    },
+    "guild_rooms/room_training": {
+      "file": "guild_rooms/room_training.png",
+      "size": [
+        640,
+        360
+      ],
+      "mode": "room_tile_clean",
+      "source": "길드 내부 4시설 횡단면 순수 배경.png",
+      "fallbackFromInteriorBg": true
+    },
+    "guild_rooms/room_clinic": {
+      "file": "guild_rooms/room_clinic.png",
+      "size": [
+        640,
+        360
+      ],
+      "mode": "room_tile_clean",
+      "source": "길드 내부 4시설 횡단면 순수 배경.png",
+      "fallbackFromInteriorBg": true
+    },
+    "guild_rooms/room_forge": {
+      "file": "guild_rooms/room_forge.png",
+      "size": [
+        640,
+        360
+      ],
+      "mode": "room_tile_clean",
+      "source": "길드 내부 4시설 횡단면 순수 배경.png",
+      "fallbackFromInteriorBg": true
+    },
+    "guild_rooms/room_dormitory": {
+      "file": "guild_rooms/room_dormitory.png",
+      "size": [
+        640,
+        360
+      ],
+      "mode": "room_tile_clean",
+      "source": "지상 증축 방 모듈 4종.png",
+      "fallbackFromInteriorBg": false
+    },
+    "guild_rooms/room_counseling": {
+      "file": "guild_rooms/room_counseling.png",
+      "size": [
+        640,
+        360
+      ],
+      "mode": "room_tile_clean",
+      "source": "지상 증축 방 모듈 4종.png",
+      "fallbackFromInteriorBg": false
+    },
+    "guild_rooms/room_intel": {
+      "file": "guild_rooms/room_intel.png",
+      "size": [
+        640,
+        360
+      ],
+      "mode": "room_tile_clean",
+      "source": "지상 증축 방 모듈 4종.png",
+      "fallbackFromInteriorBg": false
+    },
+    "guild_rooms/room_depot": {
+      "file": "guild_rooms/room_depot.png",
+      "size": [
+        640,
+        360
+      ],
+      "mode": "room_tile_clean",
+      "source": "지상 증축 방 모듈 4종.png",
+      "fallbackFromInteriorBg": false
+    },
+    "guild_rooms/room_stair_core": {
+      "file": "guild_rooms/room_stair_core.png",
+      "size": [
+        640,
+        360
+      ],
+      "mode": "room_tile_clean",
+      "source": "중앙 계단 코어 & 지하 증축 방 모듈 4종.png",
+      "fallbackFromInteriorBg": false
+    },
+    "guild_rooms/room_excavation": {
+      "file": "guild_rooms/room_excavation.png",
+      "size": [
+        640,
+        360
+      ],
+      "mode": "room_tile_clean",
+      "source": "중앙 계단 코어 & 지하 증축 방 모듈 4종.png",
+      "fallbackFromInteriorBg": false
+    },
+    "guild_rooms/room_sanatorium": {
+      "file": "guild_rooms/room_sanatorium.png",
+      "size": [
+        640,
+        360
+      ],
+      "mode": "room_tile_clean",
+      "source": "중앙 계단 코어 & 지하 증축 방 모듈 4종.png",
+      "fallbackFromInteriorBg": false
+    },
+    "guild_rooms/room_blackmarket": {
+      "file": "guild_rooms/room_blackmarket.png",
+      "size": [
+        640,
+        360
+      ],
+      "mode": "room_tile_clean",
+      "source": "중앙 계단 코어 & 지하 증축 방 모듈 4종.png",
+      "fallbackFromInteriorBg": false
+    },
+    "guild_props/upg_chandelier": {
+      "file": "guild_props/upg_chandelier.png",
+      "size": [
+        256,
+        256
+      ],
+      "mode": "soft_white_matte",
+      "source": "업그레이드 장식 & 시설 인터랙션 프롭.png",
+      "cell": [
+        0,
+        0
+      ],
+      "opaqueRatio": 0.2486,
+      "whiteFringeRatio": 0.0
+    },
+    "guild_props/upg_crimson_carpet": {
+      "file": "guild_props/upg_crimson_carpet.png",
+      "size": [
+        256,
+        256
+      ],
+      "mode": "flood_white",
+      "source": "업그레이드 장식 & 시설 인터랙션 프롭.png",
+      "cell": [
+        0,
+        1
+      ],
+      "opaqueRatio": 0.5042,
+      "whiteFringeRatio": 0.0
+    },
+    "guild_props/upg_heraldic_shield": {
+      "file": "guild_props/upg_heraldic_shield.png",
+      "size": [
+        256,
+        256
+      ],
+      "mode": "flood_white",
+      "source": "업그레이드 장식 & 시설 인터랙션 프롭.png",
+      "cell": [
+        0,
+        2
+      ],
+      "opaqueRatio": 0.3439,
+      "whiteFringeRatio": 0.0
+    },
+    "guild_props/upg_apothecary_cabinet": {
+      "file": "guild_props/upg_apothecary_cabinet.png",
+      "size": [
+        256,
+        256
+      ],
+      "mode": "flood_white",
+      "source": "업그레이드 장식 & 시설 인터랙션 프롭.png",
+      "cell": [
+        0,
+        3
+      ],
+      "opaqueRatio": 0.5463,
+      "whiteFringeRatio": 0.0
+    },
+    "guild_props/act_bed_blanket": {
+      "file": "guild_props/act_bed_blanket.png",
+      "size": [
+        256,
+        256
+      ],
+      "mode": "flood_white",
+      "source": "업그레이드 장식 & 시설 인터랙션 프롭.png",
+      "cell": [
+        1,
+        0
+      ],
+      "opaqueRatio": 0.3085,
+      "whiteFringeRatio": 0.0
+    },
+    "guild_props/act_training_dummy": {
+      "file": "guild_props/act_training_dummy.png",
+      "size": [
+        256,
+        256
+      ],
+      "mode": "flood_white",
+      "source": "업그레이드 장식 & 시설 인터랙션 프롭.png",
+      "cell": [
+        1,
+        1
+      ],
+      "opaqueRatio": 0.1879,
+      "whiteFringeRatio": 0.0
+    },
+    "guild_props/fx_build_dust": {
+      "file": "guild_props/fx_build_dust.png",
+      "size": [
+        256,
+        256
+      ],
+      "mode": "flood_white",
+      "source": "업그레이드 장식 & 시설 인터랙션 프롭.png",
+      "cell": [
+        1,
+        2
+      ],
+      "opaqueRatio": 0.4164,
+      "whiteFringeRatio": 0.0
+    },
+    "guild_props/ui_room_plaque": {
+      "file": "guild_props/ui_room_plaque.png",
+      "size": [
+        256,
+        256
+      ],
+      "mode": "flood_white",
+      "source": "업그레이드 장식 & 시설 인터랙션 프롭.png",
+      "cell": [
+        1,
+        3
+      ],
+      "opaqueRatio": 0.4506,
+      "whiteFringeRatio": 0.0013
     },
     "sprites/enemies/enemy_goblin_infantry": {
       "file": "sprites/enemies/enemy_goblin_infantry.png",
@@ -2003,13 +2273,13 @@
         256,
         256
       ],
-      "mode": "flood_white",
+      "mode": "global_white_holes",
       "source": "무표정 베이스 종족 파츠 시트.png",
       "cell": [
         2,
         0
       ],
-      "opaqueRatio": 0.3979,
+      "opaqueRatio": 0.291,
       "whiteFringeRatio": 0.0
     },
     "avatar/base_race/hair_spiky_tint": {
@@ -2356,6 +2626,1986 @@
       ],
       "opaqueRatio": 0.3732,
       "whiteFringeRatio": 0.0
+    },
+    "avatar/heads/head_human_peach": {
+      "file": "avatar/heads/head_human_peach.png",
+      "size": [
+        256,
+        256
+      ],
+      "mode": "flood_white",
+      "source": "종족별 B급 SD 두상 베이스 16종 시트.png",
+      "cell": [
+        0,
+        0
+      ],
+      "opaqueRatio": 0.5434,
+      "whiteFringeRatio": 0.0
+    },
+    "avatar/heads/head_human_tan": {
+      "file": "avatar/heads/head_human_tan.png",
+      "size": [
+        256,
+        256
+      ],
+      "mode": "flood_white",
+      "source": "종족별 B급 SD 두상 베이스 16종 시트.png",
+      "cell": [
+        0,
+        1
+      ],
+      "opaqueRatio": 0.5348,
+      "whiteFringeRatio": 0.0
+    },
+    "avatar/heads/head_human_pale": {
+      "file": "avatar/heads/head_human_pale.png",
+      "size": [
+        256,
+        256
+      ],
+      "mode": "flood_white",
+      "source": "종족별 B급 SD 두상 베이스 16종 시트.png",
+      "cell": [
+        0,
+        2
+      ],
+      "opaqueRatio": 0.5449,
+      "whiteFringeRatio": 0.0
+    },
+    "avatar/heads/head_human_veteran": {
+      "file": "avatar/heads/head_human_veteran.png",
+      "size": [
+        256,
+        256
+      ],
+      "mode": "flood_white",
+      "source": "종족별 B급 SD 두상 베이스 16종 시트.png",
+      "cell": [
+        0,
+        3
+      ],
+      "opaqueRatio": 0.5377,
+      "whiteFringeRatio": 0.0
+    },
+    "avatar/heads/head_elf_fair": {
+      "file": "avatar/heads/head_elf_fair.png",
+      "size": [
+        256,
+        256
+      ],
+      "mode": "flood_white",
+      "source": "종족별 B급 SD 두상 베이스 16종 시트.png",
+      "cell": [
+        1,
+        0
+      ],
+      "opaqueRatio": 0.3885,
+      "whiteFringeRatio": 0.0
+    },
+    "avatar/heads/head_elf_wood": {
+      "file": "avatar/heads/head_elf_wood.png",
+      "size": [
+        256,
+        256
+      ],
+      "mode": "flood_white",
+      "source": "종족별 B급 SD 두상 베이스 16종 시트.png",
+      "cell": [
+        1,
+        1
+      ],
+      "opaqueRatio": 0.3863,
+      "whiteFringeRatio": 0.0
+    },
+    "avatar/heads/head_dwarf_rosy": {
+      "file": "avatar/heads/head_dwarf_rosy.png",
+      "size": [
+        256,
+        256
+      ],
+      "mode": "flood_white",
+      "source": "종족별 B급 SD 두상 베이스 16종 시트.png",
+      "cell": [
+        1,
+        2
+      ],
+      "opaqueRatio": 0.5472,
+      "whiteFringeRatio": 0.0
+    },
+    "avatar/heads/head_dwarf_older": {
+      "file": "avatar/heads/head_dwarf_older.png",
+      "size": [
+        256,
+        256
+      ],
+      "mode": "flood_white",
+      "source": "종족별 B급 SD 두상 베이스 16종 시트.png",
+      "cell": [
+        1,
+        3
+      ],
+      "opaqueRatio": 0.5615,
+      "whiteFringeRatio": 0.0
+    },
+    "avatar/heads/head_orc_olive": {
+      "file": "avatar/heads/head_orc_olive.png",
+      "size": [
+        256,
+        256
+      ],
+      "mode": "flood_white",
+      "source": "종족별 B급 SD 두상 베이스 16종 시트.png",
+      "cell": [
+        2,
+        0
+      ],
+      "opaqueRatio": 0.5004,
+      "whiteFringeRatio": 0.0
+    },
+    "avatar/heads/head_orc_scarred": {
+      "file": "avatar/heads/head_orc_scarred.png",
+      "size": [
+        256,
+        256
+      ],
+      "mode": "flood_white",
+      "source": "종족별 B급 SD 두상 베이스 16종 시트.png",
+      "cell": [
+        2,
+        1
+      ],
+      "opaqueRatio": 0.5158,
+      "whiteFringeRatio": 0.0
+    },
+    "avatar/heads/head_tiefling_crimson": {
+      "file": "avatar/heads/head_tiefling_crimson.png",
+      "size": [
+        256,
+        256
+      ],
+      "mode": "flood_white",
+      "source": "종족별 B급 SD 두상 베이스 16종 시트.png",
+      "cell": [
+        2,
+        2
+      ],
+      "opaqueRatio": 0.4783,
+      "whiteFringeRatio": 0.0
+    },
+    "avatar/heads/head_tiefling_violet": {
+      "file": "avatar/heads/head_tiefling_violet.png",
+      "size": [
+        256,
+        256
+      ],
+      "mode": "flood_white",
+      "source": "종족별 B급 SD 두상 베이스 16종 시트.png",
+      "cell": [
+        2,
+        3
+      ],
+      "opaqueRatio": 0.4496,
+      "whiteFringeRatio": 0.0
+    },
+    "avatar/heads/head_beast_wolf_silver": {
+      "file": "avatar/heads/head_beast_wolf_silver.png",
+      "size": [
+        256,
+        256
+      ],
+      "mode": "flood_white",
+      "source": "종족별 B급 SD 두상 베이스 16종 시트.png",
+      "cell": [
+        3,
+        0
+      ],
+      "opaqueRatio": 0.5063,
+      "whiteFringeRatio": 0.0
+    },
+    "avatar/heads/head_beast_wolf_dark": {
+      "file": "avatar/heads/head_beast_wolf_dark.png",
+      "size": [
+        256,
+        256
+      ],
+      "mode": "flood_white",
+      "source": "종족별 B급 SD 두상 베이스 16종 시트.png",
+      "cell": [
+        3,
+        1
+      ],
+      "opaqueRatio": 0.4959,
+      "whiteFringeRatio": 0.0
+    },
+    "avatar/heads/head_beast_fox_orange": {
+      "file": "avatar/heads/head_beast_fox_orange.png",
+      "size": [
+        256,
+        256
+      ],
+      "mode": "flood_white",
+      "source": "종족별 B급 SD 두상 베이스 16종 시트.png",
+      "cell": [
+        3,
+        2
+      ],
+      "opaqueRatio": 0.5206,
+      "whiteFringeRatio": 0.0
+    },
+    "avatar/heads/head_beast_bear_tawny": {
+      "file": "avatar/heads/head_beast_bear_tawny.png",
+      "size": [
+        256,
+        256
+      ],
+      "mode": "flood_white",
+      "source": "종족별 B급 SD 두상 베이스 16종 시트.png",
+      "cell": [
+        3,
+        3
+      ],
+      "opaqueRatio": 0.5553,
+      "whiteFringeRatio": 0.0
+    },
+    "avatar/faces_default/face_default_heroic": {
+      "file": "avatar/faces_default/face_default_heroic.png",
+      "size": [
+        128,
+        128
+      ],
+      "mode": "soft_white_matte",
+      "source": "기본 일상 표정 16종 시트.png",
+      "cell": [
+        0,
+        0
+      ],
+      "opaqueRatio": 0.1248,
+      "whiteFringeRatio": 0.0
+    },
+    "avatar/faces_default/face_default_cheerful_f": {
+      "file": "avatar/faces_default/face_default_cheerful_f.png",
+      "size": [
+        128,
+        128
+      ],
+      "mode": "soft_white_matte",
+      "source": "기본 일상 표정 16종 시트.png",
+      "cell": [
+        0,
+        1
+      ],
+      "opaqueRatio": 0.1573,
+      "whiteFringeRatio": 0.0
+    },
+    "avatar/faces_default/face_default_rookie": {
+      "file": "avatar/faces_default/face_default_rookie.png",
+      "size": [
+        128,
+        128
+      ],
+      "mode": "soft_white_matte",
+      "source": "기본 일상 표정 16종 시트.png",
+      "cell": [
+        0,
+        2
+      ],
+      "opaqueRatio": 0.2008,
+      "whiteFringeRatio": 0.0
+    },
+    "avatar/faces_default/face_default_smirk": {
+      "file": "avatar/faces_default/face_default_smirk.png",
+      "size": [
+        128,
+        128
+      ],
+      "mode": "soft_white_matte",
+      "source": "기본 일상 표정 16종 시트.png",
+      "cell": [
+        0,
+        3
+      ],
+      "opaqueRatio": 0.1161,
+      "whiteFringeRatio": 0.0
+    },
+    "avatar/faces_default/face_default_stoic": {
+      "file": "avatar/faces_default/face_default_stoic.png",
+      "size": [
+        128,
+        128
+      ],
+      "mode": "soft_white_matte",
+      "source": "기본 일상 표정 16종 시트.png",
+      "cell": [
+        1,
+        0
+      ],
+      "opaqueRatio": 0.1216,
+      "whiteFringeRatio": 0.0
+    },
+    "avatar/faces_default/face_default_grumpy": {
+      "file": "avatar/faces_default/face_default_grumpy.png",
+      "size": [
+        128,
+        128
+      ],
+      "mode": "soft_white_matte",
+      "source": "기본 일상 표정 16종 시트.png",
+      "cell": [
+        1,
+        1
+      ],
+      "opaqueRatio": 0.1624,
+      "whiteFringeRatio": 0.0
+    },
+    "avatar/faces_default/face_default_serene": {
+      "file": "avatar/faces_default/face_default_serene.png",
+      "size": [
+        128,
+        128
+      ],
+      "mode": "soft_white_matte",
+      "source": "기본 일상 표정 16종 시트.png",
+      "cell": [
+        1,
+        2
+      ],
+      "opaqueRatio": 0.0584,
+      "whiteFringeRatio": 0.0
+    },
+    "avatar/faces_default/face_default_aloof": {
+      "file": "avatar/faces_default/face_default_aloof.png",
+      "size": [
+        128,
+        128
+      ],
+      "mode": "soft_white_matte",
+      "source": "기본 일상 표정 16종 시트.png",
+      "cell": [
+        1,
+        3
+      ],
+      "opaqueRatio": 0.1005,
+      "whiteFringeRatio": 0.0
+    },
+    "avatar/faces_default/face_default_derpy": {
+      "file": "avatar/faces_default/face_default_derpy.png",
+      "size": [
+        128,
+        128
+      ],
+      "mode": "soft_white_matte",
+      "source": "기본 일상 표정 16종 시트.png",
+      "cell": [
+        2,
+        0
+      ],
+      "opaqueRatio": 0.0775,
+      "whiteFringeRatio": 0.0
+    },
+    "avatar/faces_default/face_default_sleepy": {
+      "file": "avatar/faces_default/face_default_sleepy.png",
+      "size": [
+        128,
+        128
+      ],
+      "mode": "soft_white_matte",
+      "source": "기본 일상 표정 16종 시트.png",
+      "cell": [
+        2,
+        1
+      ],
+      "opaqueRatio": 0.1271,
+      "whiteFringeRatio": 0.0
+    },
+    "avatar/faces_default/face_default_cheeky": {
+      "file": "avatar/faces_default/face_default_cheeky.png",
+      "size": [
+        128,
+        128
+      ],
+      "mode": "soft_white_matte",
+      "source": "기본 일상 표정 16종 시트.png",
+      "cell": [
+        2,
+        2
+      ],
+      "opaqueRatio": 0.0831,
+      "whiteFringeRatio": 0.0
+    },
+    "avatar/faces_default/face_default_nervous": {
+      "file": "avatar/faces_default/face_default_nervous.png",
+      "size": [
+        128,
+        128
+      ],
+      "mode": "soft_white_matte",
+      "source": "기본 일상 표정 16종 시트.png",
+      "cell": [
+        2,
+        3
+      ],
+      "opaqueRatio": 0.1188,
+      "whiteFringeRatio": 0.0
+    },
+    "avatar/faces_default/face_default_orc_tusk": {
+      "file": "avatar/faces_default/face_default_orc_tusk.png",
+      "size": [
+        128,
+        128
+      ],
+      "mode": "soft_white_matte",
+      "source": "기본 일상 표정 16종 시트.png",
+      "cell": [
+        3,
+        0
+      ],
+      "opaqueRatio": 0.2258,
+      "whiteFringeRatio": 0.0
+    },
+    "avatar/faces_default/face_default_fang_cat": {
+      "file": "avatar/faces_default/face_default_fang_cat.png",
+      "size": [
+        128,
+        128
+      ],
+      "mode": "soft_white_matte",
+      "source": "기본 일상 표정 16종 시트.png",
+      "cell": [
+        3,
+        1
+      ],
+      "opaqueRatio": 0.1322,
+      "whiteFringeRatio": 0.0
+    },
+    "avatar/faces_default/face_default_freckles": {
+      "file": "avatar/faces_default/face_default_freckles.png",
+      "size": [
+        128,
+        128
+      ],
+      "mode": "soft_white_matte",
+      "source": "기본 일상 표정 16종 시트.png",
+      "cell": [
+        3,
+        2
+      ],
+      "opaqueRatio": 0.1597,
+      "whiteFringeRatio": 0.0
+    },
+    "avatar/faces_default/face_default_scarred": {
+      "file": "avatar/faces_default/face_default_scarred.png",
+      "size": [
+        128,
+        128
+      ],
+      "mode": "soft_white_matte",
+      "source": "기본 일상 표정 16종 시트.png",
+      "cell": [
+        3,
+        3
+      ],
+      "opaqueRatio": 0.1414,
+      "whiteFringeRatio": 0.0
+    },
+    "sprites/weapons/weapon_iron_sword": {
+      "file": "sprites/weapons/weapon_iron_sword.png",
+      "size": [
+        128,
+        128
+      ],
+      "mode": "soft_white_matte",
+      "source": "무기 & 전설 유품 시트.png",
+      "cell": [
+        0,
+        0
+      ],
+      "opaqueRatio": 0.1543,
+      "whiteFringeRatio": 0.0
+    },
+    "sprites/weapons/weapon_claymore": {
+      "file": "sprites/weapons/weapon_claymore.png",
+      "size": [
+        128,
+        128
+      ],
+      "mode": "soft_white_matte",
+      "source": "무기 & 전설 유품 시트.png",
+      "cell": [
+        0,
+        1
+      ],
+      "opaqueRatio": 0.1603,
+      "whiteFringeRatio": 0.0
+    },
+    "sprites/weapons/weapon_twin_daggers": {
+      "file": "sprites/weapons/weapon_twin_daggers.png",
+      "size": [
+        128,
+        128
+      ],
+      "mode": "soft_white_matte",
+      "source": "무기 & 전설 유품 시트.png",
+      "cell": [
+        0,
+        2
+      ],
+      "opaqueRatio": 0.1987,
+      "whiteFringeRatio": 0.0
+    },
+    "sprites/weapons/weapon_battle_axe": {
+      "file": "sprites/weapons/weapon_battle_axe.png",
+      "size": [
+        128,
+        128
+      ],
+      "mode": "soft_white_matte",
+      "source": "무기 & 전설 유품 시트.png",
+      "cell": [
+        0,
+        3
+      ],
+      "opaqueRatio": 0.2103,
+      "whiteFringeRatio": 0.0
+    },
+    "sprites/weapons/weapon_paladin_hammer": {
+      "file": "sprites/weapons/weapon_paladin_hammer.png",
+      "size": [
+        128,
+        128
+      ],
+      "mode": "soft_white_matte",
+      "source": "무기 & 전설 유품 시트.png",
+      "cell": [
+        1,
+        0
+      ],
+      "opaqueRatio": 0.2296,
+      "whiteFringeRatio": 0.0
+    },
+    "sprites/weapons/weapon_heater_shield": {
+      "file": "sprites/weapons/weapon_heater_shield.png",
+      "size": [
+        128,
+        128
+      ],
+      "mode": "soft_white_matte",
+      "source": "무기 & 전설 유품 시트.png",
+      "cell": [
+        1,
+        1
+      ],
+      "opaqueRatio": 0.4075,
+      "whiteFringeRatio": 0.0
+    },
+    "sprites/weapons/weapon_hunting_bow": {
+      "file": "sprites/weapons/weapon_hunting_bow.png",
+      "size": [
+        128,
+        128
+      ],
+      "mode": "soft_white_matte",
+      "source": "무기 & 전설 유품 시트.png",
+      "cell": [
+        1,
+        2
+      ],
+      "opaqueRatio": 0.194,
+      "whiteFringeRatio": 0.0
+    },
+    "sprites/weapons/weapon_crossbow": {
+      "file": "sprites/weapons/weapon_crossbow.png",
+      "size": [
+        128,
+        128
+      ],
+      "mode": "soft_white_matte",
+      "source": "무기 & 전설 유품 시트.png",
+      "cell": [
+        1,
+        3
+      ],
+      "opaqueRatio": 0.2809,
+      "whiteFringeRatio": 0.0
+    },
+    "sprites/weapons/weapon_flame_staff": {
+      "file": "sprites/weapons/weapon_flame_staff.png",
+      "size": [
+        128,
+        128
+      ],
+      "mode": "soft_white_matte",
+      "source": "무기 & 전설 유품 시트.png",
+      "cell": [
+        2,
+        0
+      ],
+      "opaqueRatio": 0.1402,
+      "whiteFringeRatio": 0.0
+    },
+    "sprites/weapons/weapon_frost_staff": {
+      "file": "sprites/weapons/weapon_frost_staff.png",
+      "size": [
+        128,
+        128
+      ],
+      "mode": "soft_white_matte",
+      "source": "무기 & 전설 유품 시트.png",
+      "cell": [
+        2,
+        1
+      ],
+      "opaqueRatio": 0.1236,
+      "whiteFringeRatio": 0.0
+    },
+    "sprites/weapons/weapon_poison_dagger": {
+      "file": "sprites/weapons/weapon_poison_dagger.png",
+      "size": [
+        128,
+        128
+      ],
+      "mode": "soft_white_matte",
+      "source": "무기 & 전설 유품 시트.png",
+      "cell": [
+        2,
+        2
+      ],
+      "opaqueRatio": 0.1486,
+      "whiteFringeRatio": 0.0
+    },
+    "sprites/weapons/weapon_lightning_wand": {
+      "file": "sprites/weapons/weapon_lightning_wand.png",
+      "size": [
+        128,
+        128
+      ],
+      "mode": "soft_white_matte",
+      "source": "무기 & 전설 유품 시트.png",
+      "cell": [
+        2,
+        3
+      ],
+      "opaqueRatio": 0.1292,
+      "whiteFringeRatio": 0.0
+    },
+    "sprites/weapons/weapon_sunblade": {
+      "file": "sprites/weapons/weapon_sunblade.png",
+      "size": [
+        128,
+        128
+      ],
+      "mode": "soft_white_matte",
+      "source": "무기 & 전설 유품 시트.png",
+      "cell": [
+        3,
+        0
+      ],
+      "opaqueRatio": 0.207,
+      "whiteFringeRatio": 0.0
+    },
+    "sprites/weapons/weapon_cursed_greatsword": {
+      "file": "sprites/weapons/weapon_cursed_greatsword.png",
+      "size": [
+        128,
+        128
+      ],
+      "mode": "soft_white_matte",
+      "source": "무기 & 전설 유품 시트.png",
+      "cell": [
+        3,
+        1
+      ],
+      "opaqueRatio": 0.1938,
+      "whiteFringeRatio": 0.0
+    },
+    "sprites/weapons/weapon_dragonbone_bow": {
+      "file": "sprites/weapons/weapon_dragonbone_bow.png",
+      "size": [
+        128,
+        128
+      ],
+      "mode": "soft_white_matte",
+      "source": "무기 & 전설 유품 시트.png",
+      "cell": [
+        3,
+        2
+      ],
+      "opaqueRatio": 0.2095,
+      "whiteFringeRatio": 0.0
+    },
+    "sprites/weapons/weapon_celestial_staff": {
+      "file": "sprites/weapons/weapon_celestial_staff.png",
+      "size": [
+        128,
+        128
+      ],
+      "mode": "soft_white_matte",
+      "source": "무기 & 전설 유품 시트.png",
+      "cell": [
+        3,
+        3
+      ],
+      "opaqueRatio": 0.1174,
+      "whiteFringeRatio": 0.0
+    },
+    "ui/seals/seal_favored": {
+      "file": "ui/seals/seal_favored.png",
+      "size": [
+        256,
+        256
+      ],
+      "mode": "flood_white",
+      "source": "판정용 밀랍 봉인 인장 시트.png",
+      "cell": [
+        0,
+        0
+      ],
+      "opaqueRatio": 0.3714,
+      "whiteFringeRatio": 0.0
+    },
+    "ui/seals/seal_contested": {
+      "file": "ui/seals/seal_contested.png",
+      "size": [
+        256,
+        256
+      ],
+      "mode": "flood_white",
+      "source": "판정용 밀랍 봉인 인장 시트.png",
+      "cell": [
+        0,
+        1
+      ],
+      "opaqueRatio": 0.3732,
+      "whiteFringeRatio": 0.0
+    },
+    "ui/seals/seal_perilous": {
+      "file": "ui/seals/seal_perilous.png",
+      "size": [
+        256,
+        256
+      ],
+      "mode": "flood_white",
+      "source": "판정용 밀랍 봉인 인장 시트.png",
+      "cell": [
+        1,
+        0
+      ],
+      "opaqueRatio": 0.3689,
+      "whiteFringeRatio": 0.0
+    },
+    "ui/seals/seal_blind": {
+      "file": "ui/seals/seal_blind.png",
+      "size": [
+        256,
+        256
+      ],
+      "mode": "flood_white",
+      "source": "판정용 밀랍 봉인 인장 시트.png",
+      "cell": [
+        1,
+        1
+      ],
+      "opaqueRatio": 0.3733,
+      "whiteFringeRatio": 0.0
+    },
+    "sprites/npcs/minion_kingdom_squire": {
+      "file": "sprites/npcs/minion_kingdom_squire.png",
+      "size": [
+        256,
+        256
+      ],
+      "mode": "flood_white",
+      "source": "세력 미니언 길드 스태프 라이벌 이벤트 NPC.png",
+      "cell": [
+        0,
+        0
+      ],
+      "opaqueRatio": 0.2799,
+      "whiteFringeRatio": 0.0
+    },
+    "sprites/npcs/minion_merchant_guard": {
+      "file": "sprites/npcs/minion_merchant_guard.png",
+      "size": [
+        256,
+        256
+      ],
+      "mode": "flood_white",
+      "source": "세력 미니언 길드 스태프 라이벌 이벤트 NPC.png",
+      "cell": [
+        0,
+        1
+      ],
+      "opaqueRatio": 0.3183,
+      "whiteFringeRatio": 0.0
+    },
+    "sprites/npcs/minion_forest_ranger": {
+      "file": "sprites/npcs/minion_forest_ranger.png",
+      "size": [
+        256,
+        256
+      ],
+      "mode": "flood_white",
+      "source": "세력 미니언 길드 스태프 라이벌 이벤트 NPC.png",
+      "cell": [
+        0,
+        2
+      ],
+      "opaqueRatio": 0.364,
+      "whiteFringeRatio": 0.0
+    },
+    "sprites/npcs/minion_temple_acolyte": {
+      "file": "sprites/npcs/minion_temple_acolyte.png",
+      "size": [
+        256,
+        256
+      ],
+      "mode": "flood_white",
+      "source": "세력 미니언 길드 스태프 라이벌 이벤트 NPC.png",
+      "cell": [
+        0,
+        3
+      ],
+      "opaqueRatio": 0.3613,
+      "whiteFringeRatio": 0.0
+    },
+    "sprites/npcs/npc_staff_instructor": {
+      "file": "sprites/npcs/npc_staff_instructor.png",
+      "size": [
+        256,
+        256
+      ],
+      "mode": "flood_white",
+      "source": "세력 미니언 길드 스태프 라이벌 이벤트 NPC.png",
+      "cell": [
+        1,
+        0
+      ],
+      "opaqueRatio": 0.3373,
+      "whiteFringeRatio": 0.0
+    },
+    "sprites/npcs/npc_staff_healer": {
+      "file": "sprites/npcs/npc_staff_healer.png",
+      "size": [
+        256,
+        256
+      ],
+      "mode": "flood_white",
+      "source": "세력 미니언 길드 스태프 라이벌 이벤트 NPC.png",
+      "cell": [
+        1,
+        1
+      ],
+      "opaqueRatio": 0.3696,
+      "whiteFringeRatio": 0.0
+    },
+    "sprites/npcs/npc_staff_blacksmith": {
+      "file": "sprites/npcs/npc_staff_blacksmith.png",
+      "size": [
+        256,
+        256
+      ],
+      "mode": "flood_white",
+      "source": "세력 미니언 길드 스태프 라이벌 이벤트 NPC.png",
+      "cell": [
+        1,
+        2
+      ],
+      "opaqueRatio": 0.3715,
+      "whiteFringeRatio": 0.0
+    },
+    "sprites/npcs/npc_staff_counselor": {
+      "file": "sprites/npcs/npc_staff_counselor.png",
+      "size": [
+        256,
+        256
+      ],
+      "mode": "flood_white",
+      "source": "세력 미니언 길드 스태프 라이벌 이벤트 NPC.png",
+      "cell": [
+        1,
+        3
+      ],
+      "opaqueRatio": 0.338,
+      "whiteFringeRatio": 0.0
+    },
+    "sprites/npcs/npc_rival_silver": {
+      "file": "sprites/npcs/npc_rival_silver.png",
+      "size": [
+        256,
+        256
+      ],
+      "mode": "flood_white",
+      "source": "세력 미니언 길드 스태프 라이벌 이벤트 NPC.png",
+      "cell": [
+        2,
+        0
+      ],
+      "opaqueRatio": 0.3308,
+      "whiteFringeRatio": 0.0
+    },
+    "sprites/npcs/npc_rival_scales": {
+      "file": "sprites/npcs/npc_rival_scales.png",
+      "size": [
+        256,
+        256
+      ],
+      "mode": "flood_white",
+      "source": "세력 미니언 길드 스태프 라이벌 이벤트 NPC.png",
+      "cell": [
+        2,
+        1
+      ],
+      "opaqueRatio": 0.3999,
+      "whiteFringeRatio": 0.0
+    },
+    "sprites/npcs/npc_rival_crow": {
+      "file": "sprites/npcs/npc_rival_crow.png",
+      "size": [
+        256,
+        256
+      ],
+      "mode": "flood_white",
+      "source": "세력 미니언 길드 스태프 라이벌 이벤트 NPC.png",
+      "cell": [
+        2,
+        2
+      ],
+      "opaqueRatio": 0.3913,
+      "whiteFringeRatio": 0.0
+    },
+    "sprites/npcs/npc_rival_fang": {
+      "file": "sprites/npcs/npc_rival_fang.png",
+      "size": [
+        256,
+        256
+      ],
+      "mode": "flood_white",
+      "source": "세력 미니언 길드 스태프 라이벌 이벤트 NPC.png",
+      "cell": [
+        2,
+        3
+      ],
+      "opaqueRatio": 0.3764,
+      "whiteFringeRatio": 0.0
+    },
+    "sprites/npcs/npc_event_peddler": {
+      "file": "sprites/npcs/npc_event_peddler.png",
+      "size": [
+        256,
+        256
+      ],
+      "mode": "flood_white",
+      "source": "세력 미니언 길드 스태프 라이벌 이벤트 NPC.png",
+      "cell": [
+        3,
+        0
+      ],
+      "opaqueRatio": 0.4682,
+      "whiteFringeRatio": 0.0
+    },
+    "sprites/npcs/npc_event_innkeeper": {
+      "file": "sprites/npcs/npc_event_innkeeper.png",
+      "size": [
+        256,
+        256
+      ],
+      "mode": "flood_white",
+      "source": "세력 미니언 길드 스태프 라이벌 이벤트 NPC.png",
+      "cell": [
+        3,
+        1
+      ],
+      "opaqueRatio": 0.3425,
+      "whiteFringeRatio": 0.0
+    },
+    "sprites/npcs/npc_event_courier": {
+      "file": "sprites/npcs/npc_event_courier.png",
+      "size": [
+        256,
+        256
+      ],
+      "mode": "flood_white",
+      "source": "세력 미니언 길드 스태프 라이벌 이벤트 NPC.png",
+      "cell": [
+        3,
+        2
+      ],
+      "opaqueRatio": 0.3318,
+      "whiteFringeRatio": 0.0
+    },
+    "sprites/npcs/npc_event_noble": {
+      "file": "sprites/npcs/npc_event_noble.png",
+      "size": [
+        256,
+        256
+      ],
+      "mode": "flood_white",
+      "source": "세력 미니언 길드 스태프 라이벌 이벤트 NPC.png",
+      "cell": [
+        3,
+        3
+      ],
+      "opaqueRatio": 0.362,
+      "whiteFringeRatio": 0.0
+    },
+    "avatar/comics_2/fx2_chuuni_flame": {
+      "file": "avatar/comics_2/fx2_chuuni_flame.png",
+      "size": [
+        128,
+        128
+      ],
+      "mode": "flood_white",
+      "source": "2차 B급 코믹 이펙트 특수 소품 말풍선.png",
+      "cell": [
+        0,
+        0
+      ],
+      "opaqueRatio": 0.3268,
+      "whiteFringeRatio": 0.0
+    },
+    "avatar/comics_2/fx2_snot_bubble": {
+      "file": "avatar/comics_2/fx2_snot_bubble.png",
+      "size": [
+        128,
+        128
+      ],
+      "mode": "flood_white",
+      "source": "2차 B급 코믹 이펙트 특수 소품 말풍선.png",
+      "cell": [
+        0,
+        1
+      ],
+      "opaqueRatio": 0.4307,
+      "whiteFringeRatio": 0.0
+    },
+    "avatar/comics_2/fx2_star_burst": {
+      "file": "avatar/comics_2/fx2_star_burst.png",
+      "size": [
+        128,
+        128
+      ],
+      "mode": "flood_white",
+      "source": "2차 B급 코믹 이펙트 특수 소품 말풍선.png",
+      "cell": [
+        0,
+        2
+      ],
+      "opaqueRatio": 0.146,
+      "whiteFringeRatio": 0.0
+    },
+    "avatar/comics_2/fx2_white_flag": {
+      "file": "avatar/comics_2/fx2_white_flag.png",
+      "size": [
+        128,
+        128
+      ],
+      "mode": "flood_white",
+      "source": "2차 B급 코믹 이펙트 특수 소품 말풍선.png",
+      "cell": [
+        0,
+        3
+      ],
+      "opaqueRatio": 0.2743,
+      "whiteFringeRatio": 0.0
+    },
+    "avatar/comics_2/fx2_angry_steam": {
+      "file": "avatar/comics_2/fx2_angry_steam.png",
+      "size": [
+        128,
+        128
+      ],
+      "mode": "flood_white",
+      "source": "2차 B급 코믹 이펙트 특수 소품 말풍선.png",
+      "cell": [
+        1,
+        0
+      ],
+      "opaqueRatio": 0.1874,
+      "whiteFringeRatio": 0.0
+    },
+    "avatar/comics_2/fx2_clang_spark": {
+      "file": "avatar/comics_2/fx2_clang_spark.png",
+      "size": [
+        128,
+        128
+      ],
+      "mode": "flood_white",
+      "source": "2차 B급 코믹 이펙트 특수 소품 말풍선.png",
+      "cell": [
+        1,
+        1
+      ],
+      "opaqueRatio": 0.2855,
+      "whiteFringeRatio": 0.0
+    },
+    "avatar/comics_2/fx2_speed_lines": {
+      "file": "avatar/comics_2/fx2_speed_lines.png",
+      "size": [
+        128,
+        128
+      ],
+      "mode": "global_white_holes",
+      "source": "2차 B급 코믹 이펙트 특수 소품 말풍선.png",
+      "cell": [
+        1,
+        2
+      ],
+      "opaqueRatio": 0.1669,
+      "whiteFringeRatio": 0.0
+    },
+    "avatar/comics_2/fx2_waterfall_tears": {
+      "file": "avatar/comics_2/fx2_waterfall_tears.png",
+      "size": [
+        128,
+        128
+      ],
+      "mode": "flood_white",
+      "source": "2차 B급 코믹 이펙트 특수 소품 말풍선.png",
+      "cell": [
+        1,
+        3
+      ],
+      "opaqueRatio": 0.1921,
+      "whiteFringeRatio": 0.0
+    },
+    "avatar/comics_2/fx2_empty_wallet": {
+      "file": "avatar/comics_2/fx2_empty_wallet.png",
+      "size": [
+        128,
+        128
+      ],
+      "mode": "flood_white",
+      "source": "2차 B급 코믹 이펙트 특수 소품 말풍선.png",
+      "cell": [
+        2,
+        0
+      ],
+      "opaqueRatio": 0.4001,
+      "whiteFringeRatio": 0.0
+    },
+    "avatar/comics_2/fx2_broken_heart": {
+      "file": "avatar/comics_2/fx2_broken_heart.png",
+      "size": [
+        128,
+        128
+      ],
+      "mode": "flood_white",
+      "source": "2차 B급 코믹 이펙트 특수 소품 말풍선.png",
+      "cell": [
+        2,
+        1
+      ],
+      "opaqueRatio": 0.4391,
+      "whiteFringeRatio": 0.0
+    },
+    "avatar/comics_2/fx2_beer_mug": {
+      "file": "avatar/comics_2/fx2_beer_mug.png",
+      "size": [
+        128,
+        128
+      ],
+      "mode": "flood_white",
+      "source": "2차 B급 코믹 이펙트 특수 소품 말풍선.png",
+      "cell": [
+        2,
+        2
+      ],
+      "opaqueRatio": 0.4269,
+      "whiteFringeRatio": 0.0
+    },
+    "avatar/comics_2/fx2_gold_pouch": {
+      "file": "avatar/comics_2/fx2_gold_pouch.png",
+      "size": [
+        128,
+        128
+      ],
+      "mode": "flood_white",
+      "source": "2차 B급 코믹 이펙트 특수 소품 말풍선.png",
+      "cell": [
+        2,
+        3
+      ],
+      "opaqueRatio": 0.4437,
+      "whiteFringeRatio": 0.0
+    },
+    "avatar/comics_2/fx2_exclaim": {
+      "file": "avatar/comics_2/fx2_exclaim.png",
+      "size": [
+        128,
+        128
+      ],
+      "mode": "flood_white",
+      "source": "2차 B급 코믹 이펙트 특수 소품 말풍선.png",
+      "cell": [
+        3,
+        0
+      ],
+      "opaqueRatio": 0.1815,
+      "whiteFringeRatio": 0.0
+    },
+    "avatar/comics_2/fx2_question": {
+      "file": "avatar/comics_2/fx2_question.png",
+      "size": [
+        128,
+        128
+      ],
+      "mode": "flood_white",
+      "source": "2차 B급 코믹 이펙트 특수 소품 말풍선.png",
+      "cell": [
+        3,
+        1
+      ],
+      "opaqueRatio": 0.2369,
+      "whiteFringeRatio": 0.0
+    },
+    "avatar/comics_2/fx2_zzz": {
+      "file": "avatar/comics_2/fx2_zzz.png",
+      "size": [
+        128,
+        128
+      ],
+      "mode": "flood_white",
+      "source": "2차 B급 코믹 이펙트 특수 소품 말풍선.png",
+      "cell": [
+        3,
+        2
+      ],
+      "opaqueRatio": 0.1798,
+      "whiteFringeRatio": 0.0
+    },
+    "avatar/comics_2/fx2_speech_bubble": {
+      "file": "avatar/comics_2/fx2_speech_bubble.png",
+      "size": [
+        128,
+        128
+      ],
+      "mode": "flood_white",
+      "source": "2차 B급 코믹 이펙트 특수 소품 말풍선.png",
+      "cell": [
+        3,
+        3
+      ],
+      "opaqueRatio": 0.3197,
+      "whiteFringeRatio": 0.0
+    },
+    "ui/map_markers/map_token_banner": {
+      "file": "ui/map_markers/map_token_banner.png",
+      "size": [
+        128,
+        128
+      ],
+      "mode": "flood_white",
+      "source": "대륙 지도(MAP)용 원정 마커 의뢰 핀 깃발.png",
+      "cell": [
+        0,
+        0
+      ],
+      "opaqueRatio": 0.2586,
+      "whiteFringeRatio": 0.0
+    },
+    "ui/map_markers/map_token_wagon": {
+      "file": "ui/map_markers/map_token_wagon.png",
+      "size": [
+        128,
+        128
+      ],
+      "mode": "flood_white",
+      "source": "대륙 지도(MAP)용 원정 마커 의뢰 핀 깃발.png",
+      "cell": [
+        0,
+        1
+      ],
+      "opaqueRatio": 0.4786,
+      "whiteFringeRatio": 0.0
+    },
+    "ui/map_markers/map_token_cavalry": {
+      "file": "ui/map_markers/map_token_cavalry.png",
+      "size": [
+        128,
+        128
+      ],
+      "mode": "flood_white",
+      "source": "대륙 지도(MAP)용 원정 마커 의뢰 핀 깃발.png",
+      "cell": [
+        0,
+        2
+      ],
+      "opaqueRatio": 0.3253,
+      "whiteFringeRatio": 0.0
+    },
+    "ui/map_markers/map_badge_arrived": {
+      "file": "ui/map_markers/map_badge_arrived.png",
+      "size": [
+        128,
+        128
+      ],
+      "mode": "flood_white",
+      "source": "대륙 지도(MAP)용 원정 마커 의뢰 핀 깃발.png",
+      "cell": [
+        0,
+        3
+      ],
+      "opaqueRatio": 0.3369,
+      "whiteFringeRatio": 0.0
+    },
+    "ui/map_markers/map_pin_contract": {
+      "file": "ui/map_markers/map_pin_contract.png",
+      "size": [
+        128,
+        128
+      ],
+      "mode": "flood_white",
+      "source": "대륙 지도(MAP)용 원정 마커 의뢰 핀 깃발.png",
+      "cell": [
+        1,
+        0
+      ],
+      "opaqueRatio": 0.3315,
+      "whiteFringeRatio": 0.0
+    },
+    "ui/map_markers/map_pin_urgent": {
+      "file": "ui/map_markers/map_pin_urgent.png",
+      "size": [
+        128,
+        128
+      ],
+      "mode": "flood_white",
+      "source": "대륙 지도(MAP)용 원정 마커 의뢰 핀 깃발.png",
+      "cell": [
+        1,
+        1
+      ],
+      "opaqueRatio": 0.2776,
+      "whiteFringeRatio": 0.0
+    },
+    "ui/map_markers/map_pin_boss": {
+      "file": "ui/map_markers/map_pin_boss.png",
+      "size": [
+        128,
+        128
+      ],
+      "mode": "flood_white",
+      "source": "대륙 지도(MAP)용 원정 마커 의뢰 핀 깃발.png",
+      "cell": [
+        1,
+        2
+      ],
+      "opaqueRatio": 0.286,
+      "whiteFringeRatio": 0.0
+    },
+    "ui/map_markers/map_pin_secret": {
+      "file": "ui/map_markers/map_pin_secret.png",
+      "size": [
+        128,
+        128
+      ],
+      "mode": "flood_white",
+      "source": "대륙 지도(MAP)용 원정 마커 의뢰 핀 깃발.png",
+      "cell": [
+        1,
+        3
+      ],
+      "opaqueRatio": 0.2741,
+      "whiteFringeRatio": 0.0
+    },
+    "ui/map_markers/map_flag_silver": {
+      "file": "ui/map_markers/map_flag_silver.png",
+      "size": [
+        128,
+        128
+      ],
+      "mode": "flood_white",
+      "source": "대륙 지도(MAP)용 원정 마커 의뢰 핀 깃발.png",
+      "cell": [
+        2,
+        0
+      ],
+      "opaqueRatio": 0.2462,
+      "whiteFringeRatio": 0.0
+    },
+    "ui/map_markers/map_flag_scales": {
+      "file": "ui/map_markers/map_flag_scales.png",
+      "size": [
+        128,
+        128
+      ],
+      "mode": "flood_white",
+      "source": "대륙 지도(MAP)용 원정 마커 의뢰 핀 깃발.png",
+      "cell": [
+        2,
+        1
+      ],
+      "opaqueRatio": 0.3193,
+      "whiteFringeRatio": 0.0
+    },
+    "ui/map_markers/map_flag_crow": {
+      "file": "ui/map_markers/map_flag_crow.png",
+      "size": [
+        128,
+        128
+      ],
+      "mode": "flood_white",
+      "source": "대륙 지도(MAP)용 원정 마커 의뢰 핀 깃발.png",
+      "cell": [
+        2,
+        2
+      ],
+      "opaqueRatio": 0.2697,
+      "whiteFringeRatio": 0.0
+    },
+    "ui/map_markers/map_flag_fang": {
+      "file": "ui/map_markers/map_flag_fang.png",
+      "size": [
+        128,
+        128
+      ],
+      "mode": "flood_white",
+      "source": "대륙 지도(MAP)용 원정 마커 의뢰 핀 깃발.png",
+      "cell": [
+        2,
+        3
+      ],
+      "opaqueRatio": 0.2819,
+      "whiteFringeRatio": 0.0
+    },
+    "ui/map_markers/map_event_plague": {
+      "file": "ui/map_markers/map_event_plague.png",
+      "size": [
+        128,
+        128
+      ],
+      "mode": "flood_white",
+      "source": "대륙 지도(MAP)용 원정 마커 의뢰 핀 깃발.png",
+      "cell": [
+        3,
+        0
+      ],
+      "opaqueRatio": 0.3191,
+      "whiteFringeRatio": 0.0
+    },
+    "ui/map_markers/map_event_festival": {
+      "file": "ui/map_markers/map_event_festival.png",
+      "size": [
+        128,
+        128
+      ],
+      "mode": "flood_white",
+      "source": "대륙 지도(MAP)용 원정 마커 의뢰 핀 깃발.png",
+      "cell": [
+        3,
+        1
+      ],
+      "opaqueRatio": 0.2653,
+      "whiteFringeRatio": 0.0
+    },
+    "ui/map_markers/map_event_blizzard": {
+      "file": "ui/map_markers/map_event_blizzard.png",
+      "size": [
+        128,
+        128
+      ],
+      "mode": "flood_white",
+      "source": "대륙 지도(MAP)용 원정 마커 의뢰 핀 깃발.png",
+      "cell": [
+        3,
+        2
+      ],
+      "opaqueRatio": 0.2932,
+      "whiteFringeRatio": 0.0018
+    },
+    "ui/map_markers/map_event_war": {
+      "file": "ui/map_markers/map_event_war.png",
+      "size": [
+        128,
+        128
+      ],
+      "mode": "flood_white",
+      "source": "대륙 지도(MAP)용 원정 마커 의뢰 핀 깃발.png",
+      "cell": [
+        3,
+        3
+      ],
+      "opaqueRatio": 0.3036,
+      "whiteFringeRatio": 0.0
+    },
+    "avatar/limbs/arm_base_idle": {
+      "file": "avatar/limbs/arm_base_idle.png",
+      "size": [
+        256,
+        256
+      ],
+      "mode": "flood_white",
+      "source": "SD 팔손다리(장갑신발) 전용 파츠 시트.png",
+      "cell": [
+        0,
+        0
+      ],
+      "opaqueRatio": 0.1785,
+      "whiteFringeRatio": 0.0
+    },
+    "avatar/limbs/arm_base_cheer": {
+      "file": "avatar/limbs/arm_base_cheer.png",
+      "size": [
+        256,
+        256
+      ],
+      "mode": "flood_white",
+      "source": "SD 팔손다리(장갑신발) 전용 파츠 시트.png",
+      "cell": [
+        0,
+        1
+      ],
+      "opaqueRatio": 0.1377,
+      "whiteFringeRatio": 0.0
+    },
+    "avatar/limbs/arm_base_ready": {
+      "file": "avatar/limbs/arm_base_ready.png",
+      "size": [
+        256,
+        256
+      ],
+      "mode": "flood_white",
+      "source": "SD 팔손다리(장갑신발) 전용 파츠 시트.png",
+      "cell": [
+        0,
+        2
+      ],
+      "opaqueRatio": 0.1544,
+      "whiteFringeRatio": 0.0
+    },
+    "avatar/limbs/leg_base_bare": {
+      "file": "avatar/limbs/leg_base_bare.png",
+      "size": [
+        256,
+        256
+      ],
+      "mode": "flood_white",
+      "source": "SD 팔손다리(장갑신발) 전용 파츠 시트.png",
+      "cell": [
+        0,
+        3
+      ],
+      "opaqueRatio": 0.2479,
+      "whiteFringeRatio": 0.0
+    },
+    "avatar/limbs/arm_paladin_gauntlet": {
+      "file": "avatar/limbs/arm_paladin_gauntlet.png",
+      "size": [
+        256,
+        256
+      ],
+      "mode": "flood_white",
+      "source": "SD 팔손다리(장갑신발) 전용 파츠 시트.png",
+      "cell": [
+        1,
+        0
+      ],
+      "opaqueRatio": 0.2792,
+      "whiteFringeRatio": 0.0
+    },
+    "avatar/limbs/arm_knight_gauntlet": {
+      "file": "avatar/limbs/arm_knight_gauntlet.png",
+      "size": [
+        256,
+        256
+      ],
+      "mode": "flood_white",
+      "source": "SD 팔손다리(장갑신발) 전용 파츠 시트.png",
+      "cell": [
+        1,
+        1
+      ],
+      "opaqueRatio": 0.2701,
+      "whiteFringeRatio": 0.0
+    },
+    "avatar/limbs/arm_rogue_bracer": {
+      "file": "avatar/limbs/arm_rogue_bracer.png",
+      "size": [
+        256,
+        256
+      ],
+      "mode": "flood_white",
+      "source": "SD 팔손다리(장갑신발) 전용 파츠 시트.png",
+      "cell": [
+        1,
+        2
+      ],
+      "opaqueRatio": 0.1128,
+      "whiteFringeRatio": 0.0
+    },
+    "avatar/limbs/arm_barbarian_fur": {
+      "file": "avatar/limbs/arm_barbarian_fur.png",
+      "size": [
+        256,
+        256
+      ],
+      "mode": "flood_white",
+      "source": "SD 팔손다리(장갑신발) 전용 파츠 시트.png",
+      "cell": [
+        1,
+        3
+      ],
+      "opaqueRatio": 0.1047,
+      "whiteFringeRatio": 0.0
+    },
+    "avatar/limbs/arm_wizard_star": {
+      "file": "avatar/limbs/arm_wizard_star.png",
+      "size": [
+        256,
+        256
+      ],
+      "mode": "flood_white",
+      "source": "SD 팔손다리(장갑신발) 전용 파츠 시트.png",
+      "cell": [
+        2,
+        0
+      ],
+      "opaqueRatio": 0.1906,
+      "whiteFringeRatio": 0.0
+    },
+    "avatar/limbs/arm_wizard_patched": {
+      "file": "avatar/limbs/arm_wizard_patched.png",
+      "size": [
+        256,
+        256
+      ],
+      "mode": "flood_white",
+      "source": "SD 팔손다리(장갑신발) 전용 파츠 시트.png",
+      "cell": [
+        2,
+        1
+      ],
+      "opaqueRatio": 0.187,
+      "whiteFringeRatio": 0.0
+    },
+    "avatar/limbs/arm_ranger_leaf": {
+      "file": "avatar/limbs/arm_ranger_leaf.png",
+      "size": [
+        256,
+        256
+      ],
+      "mode": "flood_white",
+      "source": "SD 팔손다리(장갑신발) 전용 파츠 시트.png",
+      "cell": [
+        2,
+        2
+      ],
+      "opaqueRatio": 0.2112,
+      "whiteFringeRatio": 0.0
+    },
+    "avatar/limbs/arm_tavern_apron": {
+      "file": "avatar/limbs/arm_tavern_apron.png",
+      "size": [
+        256,
+        256
+      ],
+      "mode": "flood_white",
+      "source": "SD 팔손다리(장갑신발) 전용 파츠 시트.png",
+      "cell": [
+        2,
+        3
+      ],
+      "opaqueRatio": 0.2247,
+      "whiteFringeRatio": 0.0
+    },
+    "avatar/limbs/boot_paladin_greaves": {
+      "file": "avatar/limbs/boot_paladin_greaves.png",
+      "size": [
+        256,
+        256
+      ],
+      "mode": "flood_white",
+      "source": "SD 팔손다리(장갑신발) 전용 파츠 시트.png",
+      "cell": [
+        3,
+        0
+      ],
+      "opaqueRatio": 0.2794,
+      "whiteFringeRatio": 0.0
+    },
+    "avatar/limbs/boot_knight_iron": {
+      "file": "avatar/limbs/boot_knight_iron.png",
+      "size": [
+        256,
+        256
+      ],
+      "mode": "flood_white",
+      "source": "SD 팔손다리(장갑신발) 전용 파츠 시트.png",
+      "cell": [
+        3,
+        1
+      ],
+      "opaqueRatio": 0.2884,
+      "whiteFringeRatio": 0.0
+    },
+    "avatar/limbs/boot_rogue_stealth": {
+      "file": "avatar/limbs/boot_rogue_stealth.png",
+      "size": [
+        256,
+        256
+      ],
+      "mode": "flood_white",
+      "source": "SD 팔손다리(장갑신발) 전용 파츠 시트.png",
+      "cell": [
+        3,
+        2
+      ],
+      "opaqueRatio": 0.2593,
+      "whiteFringeRatio": 0.0
+    },
+    "avatar/limbs/boot_barbarian_fur": {
+      "file": "avatar/limbs/boot_barbarian_fur.png",
+      "size": [
+        256,
+        256
+      ],
+      "mode": "flood_white",
+      "source": "SD 팔손다리(장갑신발) 전용 파츠 시트.png",
+      "cell": [
+        3,
+        3
+      ],
+      "opaqueRatio": 0.284,
+      "whiteFringeRatio": 0.0
+    },
+    "avatar/hats_front/hatf_knight_open": {
+      "file": "avatar/hats_front/hatf_knight_open.png",
+      "size": [
+        256,
+        256
+      ],
+      "mode": "flood_white",
+      "source": "내부 투명 모자투구 시트.png",
+      "cell": [
+        0,
+        0
+      ],
+      "opaqueRatio": 0.2857,
+      "whiteFringeRatio": 0.0
+    },
+    "avatar/hats_front/hatf_paladin_circlet": {
+      "file": "avatar/hats_front/hatf_paladin_circlet.png",
+      "size": [
+        256,
+        256
+      ],
+      "mode": "flood_white",
+      "source": "내부 투명 모자투구 시트.png",
+      "cell": [
+        0,
+        1
+      ],
+      "opaqueRatio": 0.3479,
+      "whiteFringeRatio": 0.0
+    },
+    "avatar/hats_front/hatf_dwarf_horned": {
+      "file": "avatar/hats_front/hatf_dwarf_horned.png",
+      "size": [
+        256,
+        256
+      ],
+      "mode": "flood_white",
+      "source": "내부 투명 모자투구 시트.png",
+      "cell": [
+        0,
+        2
+      ],
+      "opaqueRatio": 0.3431,
+      "whiteFringeRatio": 0.0
+    },
+    "avatar/hats_front/hatf_barbarian_band": {
+      "file": "avatar/hats_front/hatf_barbarian_band.png",
+      "size": [
+        256,
+        256
+      ],
+      "mode": "flood_white",
+      "source": "내부 투명 모자투구 시트.png",
+      "cell": [
+        0,
+        3
+      ],
+      "opaqueRatio": 0.2813,
+      "whiteFringeRatio": 0.0
+    },
+    "avatar/hats_front/hatf_assassin_hood": {
+      "file": "avatar/hats_front/hatf_assassin_hood.png",
+      "size": [
+        256,
+        256
+      ],
+      "mode": "global_white_holes",
+      "source": "내부 투명 모자투구 시트.png",
+      "cell": [
+        1,
+        0
+      ],
+      "opaqueRatio": 0.3105,
+      "whiteFringeRatio": 0.0
+    },
+    "avatar/hats_front/hatf_ranger_feather": {
+      "file": "avatar/hats_front/hatf_ranger_feather.png",
+      "size": [
+        256,
+        256
+      ],
+      "mode": "flood_white",
+      "source": "내부 투명 모자투구 시트.png",
+      "cell": [
+        1,
+        1
+      ],
+      "opaqueRatio": 0.2513,
+      "whiteFringeRatio": 0.0
+    },
+    "avatar/hats_front/hatf_wizard_star": {
+      "file": "avatar/hats_front/hatf_wizard_star.png",
+      "size": [
+        256,
+        256
+      ],
+      "mode": "flood_white",
+      "source": "내부 투명 모자투구 시트.png",
+      "cell": [
+        1,
+        2
+      ],
+      "opaqueRatio": 0.2113,
+      "whiteFringeRatio": 0.0
+    },
+    "avatar/hats_front/hatf_wizard_patched": {
+      "file": "avatar/hats_front/hatf_wizard_patched.png",
+      "size": [
+        256,
+        256
+      ],
+      "mode": "flood_white",
+      "source": "내부 투명 모자투구 시트.png",
+      "cell": [
+        1,
+        3
+      ],
+      "opaqueRatio": 0.2143,
+      "whiteFringeRatio": 0.0
+    },
+    "avatar/hats_front/hatf_cooking_pot": {
+      "file": "avatar/hats_front/hatf_cooking_pot.png",
+      "size": [
+        256,
+        256
+      ],
+      "mode": "flood_white",
+      "source": "내부 투명 모자투구 시트.png",
+      "cell": [
+        2,
+        0
+      ],
+      "opaqueRatio": 0.2157,
+      "whiteFringeRatio": 0.0
+    },
+    "avatar/hats_front/hatf_paper_crown": {
+      "file": "avatar/hats_front/hatf_paper_crown.png",
+      "size": [
+        256,
+        256
+      ],
+      "mode": "flood_white",
+      "source": "내부 투명 모자투구 시트.png",
+      "cell": [
+        2,
+        1
+      ],
+      "opaqueRatio": 0.2779,
+      "whiteFringeRatio": 0.0
+    },
+    "avatar/hats_front/hatf_nightcap": {
+      "file": "avatar/hats_front/hatf_nightcap.png",
+      "size": [
+        256,
+        256
+      ],
+      "mode": "flood_white",
+      "source": "내부 투명 모자투구 시트.png",
+      "cell": [
+        2,
+        2
+      ],
+      "opaqueRatio": 0.305,
+      "whiteFringeRatio": 0.0
+    },
+    "avatar/hats_front/hatf_straw_hat": {
+      "file": "avatar/hats_front/hatf_straw_hat.png",
+      "size": [
+        256,
+        256
+      ],
+      "mode": "flood_white",
+      "source": "내부 투명 모자투구 시트.png",
+      "cell": [
+        2,
+        3
+      ],
+      "opaqueRatio": 0.1786,
+      "whiteFringeRatio": 0.0
+    },
+    "avatar/hats_front/hatf_merchant_beret": {
+      "file": "avatar/hats_front/hatf_merchant_beret.png",
+      "size": [
+        256,
+        256
+      ],
+      "mode": "flood_white",
+      "source": "내부 투명 모자투구 시트.png",
+      "cell": [
+        3,
+        0
+      ],
+      "opaqueRatio": 0.2605,
+      "whiteFringeRatio": 0.0
+    },
+    "avatar/hats_front/hatf_cleric_coif": {
+      "file": "avatar/hats_front/hatf_cleric_coif.png",
+      "size": [
+        256,
+        256
+      ],
+      "mode": "global_white_holes",
+      "source": "내부 투명 모자투구 시트.png",
+      "cell": [
+        3,
+        1
+      ],
+      "opaqueRatio": 0.3085,
+      "whiteFringeRatio": 0.0
+    },
+    "avatar/hats_front/hatf_pirate_bicorne": {
+      "file": "avatar/hats_front/hatf_pirate_bicorne.png",
+      "size": [
+        256,
+        256
+      ],
+      "mode": "flood_white",
+      "source": "내부 투명 모자투구 시트.png",
+      "cell": [
+        3,
+        2
+      ],
+      "opaqueRatio": 0.2496,
+      "whiteFringeRatio": 0.0
+    },
+    "avatar/hats_front/hatf_smith_goggles": {
+      "file": "avatar/hats_front/hatf_smith_goggles.png",
+      "size": [
+        256,
+        256
+      ],
+      "mode": "flood_white",
+      "source": "내부 투명 모자투구 시트.png",
+      "cell": [
+        3,
+        3
+      ],
+      "opaqueRatio": 0.2959,
+      "whiteFringeRatio": 0.0
     }
   },
   "categories": {
@@ -2365,6 +4615,34 @@
       "tiles/tile_swamp.png",
       "tiles/tile_night.png",
       "tiles/tile_fortress.png"
+    ],
+    "backgrounds": [
+      "backgrounds/bg_world_map.png",
+      "backgrounds/bg_guild_interior.png"
+    ],
+    "guild_rooms": [
+      "guild_rooms/room_lounge.png",
+      "guild_rooms/room_training.png",
+      "guild_rooms/room_clinic.png",
+      "guild_rooms/room_forge.png",
+      "guild_rooms/room_dormitory.png",
+      "guild_rooms/room_counseling.png",
+      "guild_rooms/room_intel.png",
+      "guild_rooms/room_depot.png",
+      "guild_rooms/room_stair_core.png",
+      "guild_rooms/room_excavation.png",
+      "guild_rooms/room_sanatorium.png",
+      "guild_rooms/room_blackmarket.png"
+    ],
+    "guild_props": [
+      "guild_props/upg_chandelier.png",
+      "guild_props/upg_crimson_carpet.png",
+      "guild_props/upg_heraldic_shield.png",
+      "guild_props/upg_apothecary_cabinet.png",
+      "guild_props/act_bed_blanket.png",
+      "guild_props/act_training_dummy.png",
+      "guild_props/fx_build_dust.png",
+      "guild_props/ui_room_plaque.png"
     ],
     "sprites/enemies": [
       "sprites/enemies/enemy_goblin_infantry.png",
@@ -2537,12 +4815,160 @@
       "avatar/outfit_hat/hat_ranger_feather.png",
       "avatar/outfit_hat/hat_paper_crown.png",
       "avatar/outfit_hat/hat_nightcap.png"
+    ],
+    "avatar/heads": [
+      "avatar/heads/head_human_peach.png",
+      "avatar/heads/head_human_tan.png",
+      "avatar/heads/head_human_pale.png",
+      "avatar/heads/head_human_veteran.png",
+      "avatar/heads/head_elf_fair.png",
+      "avatar/heads/head_elf_wood.png",
+      "avatar/heads/head_dwarf_rosy.png",
+      "avatar/heads/head_dwarf_older.png",
+      "avatar/heads/head_orc_olive.png",
+      "avatar/heads/head_orc_scarred.png",
+      "avatar/heads/head_tiefling_crimson.png",
+      "avatar/heads/head_tiefling_violet.png",
+      "avatar/heads/head_beast_wolf_silver.png",
+      "avatar/heads/head_beast_wolf_dark.png",
+      "avatar/heads/head_beast_fox_orange.png",
+      "avatar/heads/head_beast_bear_tawny.png"
+    ],
+    "avatar/faces_default": [
+      "avatar/faces_default/face_default_heroic.png",
+      "avatar/faces_default/face_default_cheerful_f.png",
+      "avatar/faces_default/face_default_rookie.png",
+      "avatar/faces_default/face_default_smirk.png",
+      "avatar/faces_default/face_default_stoic.png",
+      "avatar/faces_default/face_default_grumpy.png",
+      "avatar/faces_default/face_default_serene.png",
+      "avatar/faces_default/face_default_aloof.png",
+      "avatar/faces_default/face_default_derpy.png",
+      "avatar/faces_default/face_default_sleepy.png",
+      "avatar/faces_default/face_default_cheeky.png",
+      "avatar/faces_default/face_default_nervous.png",
+      "avatar/faces_default/face_default_orc_tusk.png",
+      "avatar/faces_default/face_default_fang_cat.png",
+      "avatar/faces_default/face_default_freckles.png",
+      "avatar/faces_default/face_default_scarred.png"
+    ],
+    "sprites/weapons": [
+      "sprites/weapons/weapon_iron_sword.png",
+      "sprites/weapons/weapon_claymore.png",
+      "sprites/weapons/weapon_twin_daggers.png",
+      "sprites/weapons/weapon_battle_axe.png",
+      "sprites/weapons/weapon_paladin_hammer.png",
+      "sprites/weapons/weapon_heater_shield.png",
+      "sprites/weapons/weapon_hunting_bow.png",
+      "sprites/weapons/weapon_crossbow.png",
+      "sprites/weapons/weapon_flame_staff.png",
+      "sprites/weapons/weapon_frost_staff.png",
+      "sprites/weapons/weapon_poison_dagger.png",
+      "sprites/weapons/weapon_lightning_wand.png",
+      "sprites/weapons/weapon_sunblade.png",
+      "sprites/weapons/weapon_cursed_greatsword.png",
+      "sprites/weapons/weapon_dragonbone_bow.png",
+      "sprites/weapons/weapon_celestial_staff.png"
+    ],
+    "ui/seals": [
+      "ui/seals/seal_favored.png",
+      "ui/seals/seal_contested.png",
+      "ui/seals/seal_perilous.png",
+      "ui/seals/seal_blind.png"
+    ],
+    "sprites/npcs": [
+      "sprites/npcs/minion_kingdom_squire.png",
+      "sprites/npcs/minion_merchant_guard.png",
+      "sprites/npcs/minion_forest_ranger.png",
+      "sprites/npcs/minion_temple_acolyte.png",
+      "sprites/npcs/npc_staff_instructor.png",
+      "sprites/npcs/npc_staff_healer.png",
+      "sprites/npcs/npc_staff_blacksmith.png",
+      "sprites/npcs/npc_staff_counselor.png",
+      "sprites/npcs/npc_rival_silver.png",
+      "sprites/npcs/npc_rival_scales.png",
+      "sprites/npcs/npc_rival_crow.png",
+      "sprites/npcs/npc_rival_fang.png",
+      "sprites/npcs/npc_event_peddler.png",
+      "sprites/npcs/npc_event_innkeeper.png",
+      "sprites/npcs/npc_event_courier.png",
+      "sprites/npcs/npc_event_noble.png"
+    ],
+    "avatar/comics_2": [
+      "avatar/comics_2/fx2_chuuni_flame.png",
+      "avatar/comics_2/fx2_snot_bubble.png",
+      "avatar/comics_2/fx2_star_burst.png",
+      "avatar/comics_2/fx2_white_flag.png",
+      "avatar/comics_2/fx2_angry_steam.png",
+      "avatar/comics_2/fx2_clang_spark.png",
+      "avatar/comics_2/fx2_speed_lines.png",
+      "avatar/comics_2/fx2_waterfall_tears.png",
+      "avatar/comics_2/fx2_empty_wallet.png",
+      "avatar/comics_2/fx2_broken_heart.png",
+      "avatar/comics_2/fx2_beer_mug.png",
+      "avatar/comics_2/fx2_gold_pouch.png",
+      "avatar/comics_2/fx2_exclaim.png",
+      "avatar/comics_2/fx2_question.png",
+      "avatar/comics_2/fx2_zzz.png",
+      "avatar/comics_2/fx2_speech_bubble.png"
+    ],
+    "ui/map_markers": [
+      "ui/map_markers/map_token_banner.png",
+      "ui/map_markers/map_token_wagon.png",
+      "ui/map_markers/map_token_cavalry.png",
+      "ui/map_markers/map_badge_arrived.png",
+      "ui/map_markers/map_pin_contract.png",
+      "ui/map_markers/map_pin_urgent.png",
+      "ui/map_markers/map_pin_boss.png",
+      "ui/map_markers/map_pin_secret.png",
+      "ui/map_markers/map_flag_silver.png",
+      "ui/map_markers/map_flag_scales.png",
+      "ui/map_markers/map_flag_crow.png",
+      "ui/map_markers/map_flag_fang.png",
+      "ui/map_markers/map_event_plague.png",
+      "ui/map_markers/map_event_festival.png",
+      "ui/map_markers/map_event_blizzard.png",
+      "ui/map_markers/map_event_war.png"
+    ],
+    "avatar/limbs": [
+      "avatar/limbs/arm_base_idle.png",
+      "avatar/limbs/arm_base_cheer.png",
+      "avatar/limbs/arm_base_ready.png",
+      "avatar/limbs/leg_base_bare.png",
+      "avatar/limbs/arm_paladin_gauntlet.png",
+      "avatar/limbs/arm_knight_gauntlet.png",
+      "avatar/limbs/arm_rogue_bracer.png",
+      "avatar/limbs/arm_barbarian_fur.png",
+      "avatar/limbs/arm_wizard_star.png",
+      "avatar/limbs/arm_wizard_patched.png",
+      "avatar/limbs/arm_ranger_leaf.png",
+      "avatar/limbs/arm_tavern_apron.png",
+      "avatar/limbs/boot_paladin_greaves.png",
+      "avatar/limbs/boot_knight_iron.png",
+      "avatar/limbs/boot_rogue_stealth.png",
+      "avatar/limbs/boot_barbarian_fur.png"
+    ],
+    "avatar/hats_front": [
+      "avatar/hats_front/hatf_knight_open.png",
+      "avatar/hats_front/hatf_paladin_circlet.png",
+      "avatar/hats_front/hatf_dwarf_horned.png",
+      "avatar/hats_front/hatf_barbarian_band.png",
+      "avatar/hats_front/hatf_assassin_hood.png",
+      "avatar/hats_front/hatf_ranger_feather.png",
+      "avatar/hats_front/hatf_wizard_star.png",
+      "avatar/hats_front/hatf_wizard_patched.png",
+      "avatar/hats_front/hatf_cooking_pot.png",
+      "avatar/hats_front/hatf_paper_crown.png",
+      "avatar/hats_front/hatf_nightcap.png",
+      "avatar/hats_front/hatf_straw_hat.png",
+      "avatar/hats_front/hatf_merchant_beret.png",
+      "avatar/hats_front/hatf_cleric_coif.png",
+      "avatar/hats_front/hatf_pirate_bicorne.png",
+      "avatar/hats_front/hatf_smith_goggles.png"
     ]
   },
-  "reservedPhase2": {
-    "sprites/weapons": "무기 16종 (2차 보충 예정, 현재 코드/SVG 폴백)",
-    "ui/seals": "판정용 밀랍 인장 4종 (2차 보충 예정, 현재 CSS/SVG 폴백)",
-    "sprites/minions": "미니언 4종 (2차 보충 예정)"
+  "reservedPhase4": {
+    "avatar/hairs_extra": "헤어/수염 확장 16종 시트 (추후 추가 시 자동 크롭)"
   },
-  "totalProduced": 157
+  "totalProduced": 311
 }

@@ -1,6 +1,8 @@
 import type {
   ClassId,
+  CombatBreakdownEntry,
   CombatTemperament,
+  PartyTactic,
   RaceId,
   RelationType,
   StatusTag,
@@ -21,6 +23,7 @@ export interface BattleUnit {
   classId: ClassId;
   combatTemperament?: CombatTemperament;
   weaponStyle: WeaponStyle;
+  weaponSpriteKey?: string;
   weaponColor: number;
   weaponGlowColor?: number;
   isHeirloomWeapon: boolean;
@@ -170,7 +173,8 @@ export interface BattleConfig {
   namedBoss?: string;
   weaponAtkBonusPct?: number;
   chemiGainBonusPct?: number;
-  scaleOverride?: 'skirmish' | 'horde';
+  scaleOverride?: 'skirmish' | 'horde' | 'boss';
+  partyTactic?: PartyTactic;
 }
 
 export interface BattleRelationDelta {
@@ -208,6 +212,7 @@ export interface BattleResult {
   relationDeltas: BattleRelationDelta[];
   grudgeEvents: BattleGrudgeEvent[];
   battleHighlights: string[];
+  breakdown: CombatBreakdownEntry[];
 }
 
 export interface BattleHudSnapshot {

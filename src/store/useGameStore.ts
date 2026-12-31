@@ -1,17 +1,27 @@
 import { create } from 'zustand';
+import { persist } from 'zustand/middleware';
+import {
+  GUILD_ROOM_META,
+  ROOM_CAPACITY_BY_LEVEL,
+  createInitialGuildRooms,
+} from '../data/guildRooms';
 import { BattleSimulator } from '../engine/BattleSimulator';
 import { computeStaffBuffs } from '../engine/readinessSeal';
 import { WEAPONS } from '../data/weapons';
 import { LOUNGE_HABITS } from '../data/traits';
+import { computeVeteranTier, getStatSum } from '../utils/veteranSystem';
 import type { BattleResult } from '../types/battle';
 import type {
   Contract,
   Expedition,
   FacilitySlot,
   FacilityTarget,
+  GuildRoomState,
+  GuildRoomType,
   MainTab,
   Mercenary,
   MercenaryStats,
+  PartyTactic,
   Relationship,
   StaffRole,
   StaffSlotState,
@@ -538,6 +548,9 @@ interface GameState {
   contracts: Contract[];
   selectedContractId: string;
   partyIds: string[];
+  partyTactic: PartyTactic;
+  guildRooms: GuildRoomState[];
+  lastRoomFx: { roomId: string; kind: 'build' | 'upgrade'; ts: number } | null;
   expeditions: Expedition[];
   staffSlots: StaffSlotState[];
   heirloomVault: string[];
@@ -553,6 +566,10 @@ interface GameState {
   selectRosterMerc: (mercId: string) => void;
   openRosterForMercenary: (mercId: string) => void;
   togglePartyMember: (mercId: string) => void;
+  setPartyTactic: (tactic: PartyTactic) => void;
+  buildGuildRoom: (roomId: string, type: GuildRoomType) => boolean;
+  upgradeGuildRoom: (roomId: string) => boolean;
+  assignInjuredToClinicBulk: () => number;
   equipWeapon: (mercId: string, weaponId: string) => void;
   assignMercenaryFacility: (
     mercId: string,
@@ -583,7 +600,9 @@ function growStatsOnLevelUp(stats: MercenaryStats): MercenaryStats {
   return next;
 }
 
-export const useGameStore = create<GameState>((set, get) => ({
+export const useGameStore = create<GameState>()(
+  persist(
+    (set, get) => ({
   turn: 1,
   maxTurns: 200,
   gold: 680,
@@ -598,6 +617,9 @@ export const useGameStore = create<GameState>((set, get) => ({
   contracts: initialContracts,
   selectedContractId: initialContracts[0].id,
   partyIds: ['m1', 'm2', 'm5', 'm6'],
+  partyTactic: 'focus_boss',
+  guildRooms: createInitialGuildRooms(),
+  lastRoomFx: null,
   expeditions: [],
   staffSlots: INITIAL_STAFF_SLOTS,
   heirloomVault: ['heirloom_dawnbreaker', 'heirloom_ash_staff', 'heirloom_bloodhowl'],
@@ -623,6 +645,93 @@ export const useGameStore = create<GameState>((set, get) => ({
   setModal: (modal) => set({ modal }),
   selectContract: (selectedContractId) => set({ selectedContractId, activeTab: 'contracts' }),
   selectRosterMerc: (selectedRosterMercId) => set({ selectedRosterMercId }),
+  setPartyTactic: (partyTactic) => set({ partyTactic }),
+
+  buildGuildRoom: (roomId, type) => {
+    const state = get();
+    const room = state.guildRooms.find((r) => r.id === roomId);
+    const meta = GUILD_ROOM_META[type];
+    if (!room || room.type !== 'excavation' || state.gold < meta.buildCost) return false;
+    set({
+      gold: state.gold - meta.buildCost,
+      guildRooms: state.guildRooms.map((r) =>
+        r.id === roomId
+          ? { ...r, type, level: 1, capacity: ROOM_CAPACITY_BY_LEVEL[1] }
+          : r
+      ),
+      lastRoomFx: { roomId, kind: 'build', ts: Date.now() },
+      toast: { id: Date.now(), text: `🔨 [${meta.name}] 증축 완료! (-${meta.buildCost}G)`, tone: 'success' },
+      eventFeed: [
+        {
+          id: `feed_build_${Date.now()}`,
+          turn: state.turn,
+          text: `🔨 길드 시설 증축: [${meta.name}] 완공 (-${meta.buildCost}G)`,
+          tone: 'info' as const,
+        },
+        ...state.eventFeed,
+      ].slice(0, 24),
+    });
+    return true;
+  },
+
+  upgradeGuildRoom: (roomId) => {
+    const state = get();
+    const room = state.guildRooms.find((r) => r.id === roomId);
+    if (!room || room.type === 'excavation' || room.level >= 3) return false;
+    const meta = GUILD_ROOM_META[room.type];
+    const cost = meta.upgradeCosts[room.level - 1];
+    if (state.gold < cost) return false;
+    const nextLevel = (room.level + 1) as 2 | 3;
+    set({
+      gold: state.gold - cost,
+      guildRooms: state.guildRooms.map((r) =>
+        r.id === roomId
+          ? { ...r, level: nextLevel, capacity: ROOM_CAPACITY_BY_LEVEL[nextLevel] }
+          : r
+      ),
+      lastRoomFx: { roomId, kind: 'upgrade', ts: Date.now() },
+      toast: {
+        id: Date.now(),
+        text: `✨ [${meta.name}] Lv.${nextLevel} 업그레이드 완료! (-${cost}G)`,
+        tone: 'success',
+      },
+      eventFeed: [
+        {
+          id: `feed_upg_${Date.now()}`,
+          turn: state.turn,
+          text: `✨ [${meta.name}] Lv.${nextLevel} 증축 완료 (수용 ${ROOM_CAPACITY_BY_LEVEL[nextLevel]}명)`,
+          tone: 'info' as const,
+        },
+        ...state.eventFeed,
+      ].slice(0, 24),
+    });
+    return true;
+  },
+
+  assignInjuredToClinicBulk: () => {
+    const state = get();
+    const injured = state.roster.filter(
+      (m) => !m.expeditionId && m.staffRole === null && m.facility !== 'clinic' && (m.injury > 0 || m.fatigue >= 60)
+    );
+    if (injured.length === 0) {
+      set({ toast: { id: Date.now(), text: '의무실로 보낼 부상/피로 용병이 없습니다.', tone: 'info' } });
+      return 0;
+    }
+    let moved = 0;
+    for (const m of injured) {
+      const res = get().assignMercenaryFacility(m.id, 'CLINIC');
+      if (res.ok) moved++;
+      else break;
+    }
+    set({
+      toast: {
+        id: Date.now(),
+        text: moved > 0 ? `💚 부상/피로 용병 ${moved}명을 의무실로 일괄 배정했습니다.` : '의무실 정원이 가득 찼습니다.',
+        tone: moved > 0 ? 'success' : 'warn',
+      },
+    });
+    return moved;
+  },
   openRosterForMercenary: (mercId) => set({ selectedRosterMercId: mercId, activeTab: 'roster' }),
   clearToast: () => set({ toast: null }),
 
@@ -1135,6 +1244,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       namedBoss: exp.contract.namedBoss,
       weaponAtkBonusPct: buffs.weaponAtkBonusPct,
       chemiGainBonusPct: buffs.chemiGainBonusPct,
+      partyTactic: state.partyTactic,
     });
 
     const result = sim.runInstantSimulation();
@@ -1208,6 +1318,23 @@ export const useGameStore = create<GameState>((set, get) => ({
           }${result.weaponSkillCount > 0 ? `, 무기스킬 ${result.weaponSkillCount}회` : ''}`,
         };
 
+        const prevCompleted = m.missionsCompleted ?? 0;
+        const nextCompleted = prevCompleted + 1;
+        const nextVetTier = computeVeteranTier(nextCompleted);
+        const initSum = m.initialStatSum ?? getStatSum(m.stats);
+        const prevVetTier = m.veteranTier ?? computeVeteranTier(prevCompleted);
+
+        const nextChronicle = [battleChronicleEntry, ...m.chronicle];
+        if (nextVetTier > prevVetTier) {
+          const vetLabels = ['', '노련병', '역전의 베테랑', '백전노장'];
+          nextChronicle.unshift({
+            id: `ch_vet_${Date.now()}_${m.id}`,
+            turn: state.turn,
+            category: 'battle' as const,
+            summary: `🎖️ [${vetLabels[nextVetTier]}] 각성 달성! (출격 ${nextCompleted}회 누적)`,
+          });
+        }
+
         return {
           ...m,
           level: m.level + levelUp,
@@ -1215,10 +1342,13 @@ export const useGameStore = create<GameState>((set, get) => ({
           stats: levelUp ? growStatsOnLevelUp(m.stats) : m.stats,
           kills: m.kills + gainedKills,
           battles: m.battles + 1,
+          missionsCompleted: nextCompleted,
+          veteranTier: nextVetTier,
+          initialStatSum: initSum,
           fatigue: Math.min(100, m.fatigue + fatigueAdd),
           injury: Math.min(100, m.injury + injuryAdd),
           grudges: nextGrudges,
-          chronicle: [battleChronicleEntry, ...m.chronicle].slice(0, 20),
+          chronicle: nextChronicle.slice(0, 20),
         };
       });
 
@@ -1368,7 +1498,53 @@ export const useGameStore = create<GameState>((set, get) => ({
     }),
 
   dismissLastSettled: () => set({ lastSettled: null }),
-}));
+    }),
+    {
+      name: 'stampgo-save-v1',
+      version: 2,
+      partialize: (state) => ({
+        turn: state.turn,
+        gold: state.gold,
+        renown: state.renown,
+        roster: state.roster,
+        scoutCandidates: state.scoutCandidates,
+        relationships: state.relationships,
+        contracts: state.contracts,
+        partyIds: state.partyIds,
+        partyTactic: state.partyTactic,
+        guildRooms: state.guildRooms,
+        expeditions: state.expeditions,
+        staffSlots: state.staffSlots,
+        heirloomVault: state.heirloomVault,
+        worldForecast: state.worldForecast,
+        eventFeed: state.eventFeed,
+      }),
+      migrate: (persisted: unknown) => {
+        const data = (persisted ?? {}) as Partial<GameState>;
+        const patchedRoster = Array.isArray(data.roster)
+          ? data.roster.map((m) => {
+              const completed = m.missionsCompleted ?? m.battles ?? 0;
+              return {
+                ...m,
+                missionsCompleted: completed,
+                veteranTier: m.veteranTier ?? computeVeteranTier(completed),
+                initialStatSum: m.initialStatSum ?? getStatSum(m.stats),
+              };
+            })
+          : INITIAL_ROSTER;
+        return {
+          ...data,
+          roster: patchedRoster,
+          guildRooms:
+            Array.isArray(data.guildRooms) && data.guildRooms.length > 0
+              ? data.guildRooms
+              : createInitialGuildRooms(),
+          partyTactic: data.partyTactic ?? 'focus_boss',
+        } as GameState;
+      },
+    }
+  )
+);
 
 function applyAffinityDelta(
   relationships: Relationship[],

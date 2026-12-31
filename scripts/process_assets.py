@@ -42,6 +42,46 @@ TILE_MAPPING: List[Tuple[str, str]] = [
     ("Fortress Wall.png", "tile_fortress.png"),
 ]
 
+# 3. 16:9 순수 배경 2종 (bg_clean_16_9, 불투명 1920x1080)
+BG_16_9_MAPPING: List[Tuple[str, str]] = [
+    ("대륙 원정 지도 순수 배경.png", "bg_world_map.png"),
+    ("길드 내부 4시설 횡단면 순수 배경.png", "bg_guild_interior.png"),
+]
+
+# 4. 3차 길드 방 모듈 시트 3종 (2x2, room_tile_clean, 640x360)
+# 기본 4시설 별도 시트가 없으면 길드 내부 4시설 횡단면 순수 배경.png를 2x2 폴백 분할
+GUILD_ROOM_SHEETS: List[Tuple[str, List[str], bool]] = [
+    (
+        "기본 4시설 모듈 시트.png",
+        ["room_lounge", "room_training", "room_clinic", "room_forge"],
+        True,  # 우하단 반짝이 표식 제거
+    ),
+    (
+        "지상 증축 방 모듈 4종.png",
+        ["room_dormitory", "room_counseling", "room_intel", "room_depot"],
+        True,
+    ),
+    (
+        "중앙 계단 코어 & 지하 증축 방 모듈 4종.png",
+        ["room_stair_core", "room_excavation", "room_sanatorium", "room_blackmarket"],
+        True,
+    ),
+]
+
+GUILD_PROP_SHEET = (
+    "업그레이드 장식 & 시설 인터랙션 프롭.png",
+    [
+        ("upg_chandelier", "soft_white_matte"),
+        ("upg_crimson_carpet", "flood_white"),
+        ("upg_heraldic_shield", "flood_white"),
+        ("upg_apothecary_cabinet", "flood_white"),
+        ("act_bed_blanket", "flood_white"),
+        ("act_training_dummy", "flood_white"),
+        ("fx_build_dust", "flood_white"),
+        ("ui_room_plaque", "flood_white"),
+    ],
+)
+
 
 @dataclass
 class SheetSpec:
@@ -196,6 +236,9 @@ SHEET_SPECS: List[SheetSpec] = [
         rows=4,
         size=256,
         mode="flood_white",
+        cell_modes={
+            "hair_dwarf_beard": "global_white_holes",
+        },
         names=[
             "body_standard", "body_stocky", "body_slim", "outfit_basic_tunic",
             "race_horn_demon", "race_ear_elf", "race_ear_wolf", "race_ear_fox",
@@ -215,6 +258,139 @@ SHEET_SPECS: List[SheetSpec] = [
             "outfit_wizard", "outfit_wizard_patched", "outfit_ranger", "outfit_tavern_apron",
             "hat_knight_helm", "hat_dwarf_helm", "hat_assassin_hood", "hat_wizard_patched",
             "hat_cooking_pot", "hat_ranger_feather", "hat_paper_crown", "hat_nightcap",
+        ],
+    ),
+    # === 2차 에셋 시트 7종 ===
+    SheetSpec(
+        source_file="종족별 B급 SD 두상 베이스 16종 시트.png",
+        out_subdir="avatar/heads",
+        cols=4,
+        rows=4,
+        size=256,
+        mode="flood_white",
+        names=[
+            "head_human_peach", "head_human_tan", "head_human_pale", "head_human_veteran",
+            "head_elf_fair", "head_elf_wood", "head_dwarf_rosy", "head_dwarf_older",
+            "head_orc_olive", "head_orc_scarred", "head_tiefling_crimson", "head_tiefling_violet",
+            "head_beast_wolf_silver", "head_beast_wolf_dark", "head_beast_fox_orange", "head_beast_bear_tawny",
+        ],
+    ),
+    SheetSpec(
+        source_file="기본 일상 표정 16종 시트.png",
+        out_subdir="avatar/faces_default",
+        cols=4,
+        rows=4,
+        size=128,
+        mode="soft_white_matte",
+        names=[
+            "face_default_heroic", "face_default_cheerful_f", "face_default_rookie", "face_default_smirk",
+            "face_default_stoic", "face_default_grumpy", "face_default_serene", "face_default_aloof",
+            "face_default_derpy", "face_default_sleepy", "face_default_cheeky", "face_default_nervous",
+            "face_default_orc_tusk", "face_default_fang_cat", "face_default_freckles", "face_default_scarred",
+        ],
+    ),
+    SheetSpec(
+        source_file="무기 & 전설 유품 시트.png",
+        out_subdir="sprites/weapons",
+        cols=4,
+        rows=4,
+        size=128,
+        mode="soft_white_matte",
+        names=[
+            "weapon_iron_sword", "weapon_claymore", "weapon_twin_daggers", "weapon_battle_axe",
+            "weapon_paladin_hammer", "weapon_heater_shield", "weapon_hunting_bow", "weapon_crossbow",
+            "weapon_flame_staff", "weapon_frost_staff", "weapon_poison_dagger", "weapon_lightning_wand",
+            "weapon_sunblade", "weapon_cursed_greatsword", "weapon_dragonbone_bow", "weapon_celestial_staff",
+        ],
+    ),
+    SheetSpec(
+        source_file="판정용 밀랍 봉인 인장 시트.png",
+        out_subdir="ui/seals",
+        cols=2,
+        rows=2,
+        size=256,
+        mode="flood_white",
+        names=[
+            "seal_favored", "seal_contested",
+            "seal_perilous", "seal_blind",
+        ],
+    ),
+    SheetSpec(
+        source_file="세력 미니언 길드 스태프 라이벌 이벤트 NPC.png",
+        out_subdir="sprites/npcs",
+        cols=4,
+        rows=4,
+        size=256,
+        mode="flood_white",
+        names=[
+            "minion_kingdom_squire", "minion_merchant_guard", "minion_forest_ranger", "minion_temple_acolyte",
+            "npc_staff_instructor", "npc_staff_healer", "npc_staff_blacksmith", "npc_staff_counselor",
+            "npc_rival_silver", "npc_rival_scales", "npc_rival_crow", "npc_rival_fang",
+            "npc_event_peddler", "npc_event_innkeeper", "npc_event_courier", "npc_event_noble",
+        ],
+    ),
+    SheetSpec(
+        source_file="2차 B급 코믹 이펙트 특수 소품 말풍선.png",
+        out_subdir="avatar/comics_2",
+        cols=4,
+        rows=4,
+        size=128,
+        mode="flood_white",
+        names=[
+            "fx2_chuuni_flame", "fx2_snot_bubble", "fx2_star_burst", "fx2_white_flag",
+            "fx2_angry_steam", "fx2_clang_spark", "fx2_speed_lines", "fx2_waterfall_tears",
+            "fx2_empty_wallet", "fx2_broken_heart", "fx2_beer_mug", "fx2_gold_pouch",
+            "fx2_exclaim", "fx2_question", "fx2_zzz", "fx2_speech_bubble",
+        ],
+        cell_modes={
+            "fx2_speed_lines": "global_white_holes",
+        },
+    ),
+    SheetSpec(
+        source_file="대륙 지도(MAP)용 원정 마커 의뢰 핀 깃발.png",
+        out_subdir="ui/map_markers",
+        cols=4,
+        rows=4,
+        size=128,
+        mode="flood_white",
+        names=[
+            "map_token_banner", "map_token_wagon", "map_token_cavalry", "map_badge_arrived",
+            "map_pin_contract", "map_pin_urgent", "map_pin_boss", "map_pin_secret",
+            "map_flag_silver", "map_flag_scales", "map_flag_crow", "map_flag_fang",
+            "map_event_plague", "map_event_festival", "map_event_blizzard", "map_event_war",
+        ],
+    ),
+    # === 3차 보강 파츠 2종 (32 PNG -> 누적 311 PNG) ===
+    SheetSpec(
+        source_file="SD 팔손다리(장갑신발) 전용 파츠 시트.png",
+        out_subdir="avatar/limbs",
+        cols=4,
+        rows=4,
+        size=256,
+        mode="flood_white",
+        names=[
+            "arm_base_idle", "arm_base_cheer", "arm_base_ready", "leg_base_bare",
+            "arm_paladin_gauntlet", "arm_knight_gauntlet", "arm_rogue_bracer", "arm_barbarian_fur",
+            "arm_wizard_star", "arm_wizard_patched", "arm_ranger_leaf", "arm_tavern_apron",
+            "boot_paladin_greaves", "boot_knight_iron", "boot_rogue_stealth", "boot_barbarian_fur",
+        ],
+    ),
+    SheetSpec(
+        source_file="내부 투명 모자투구 시트.png",
+        out_subdir="avatar/hats_front",
+        cols=4,
+        rows=4,
+        size=256,
+        mode="flood_white",
+        cell_modes={
+            "hatf_assassin_hood": "global_white_holes",
+            "hatf_cleric_coif": "global_white_holes",
+        },
+        names=[
+            "hatf_knight_open", "hatf_paladin_circlet", "hatf_dwarf_horned", "hatf_barbarian_band",
+            "hatf_assassin_hood", "hatf_ranger_feather", "hatf_wizard_star", "hatf_wizard_patched",
+            "hatf_cooking_pot", "hatf_paper_crown", "hatf_nightcap", "hatf_straw_hat",
+            "hatf_merchant_beret", "hatf_cleric_coif", "hatf_pirate_bicorne", "hatf_smith_goggles",
         ],
     ),
 ]
@@ -502,6 +678,95 @@ def clean_tile_512(src_path: Path, dst_path: Path) -> dict:
     }
 
 
+def _clean_corner_watermark(arr: np.ndarray, pw_ratio: float = 0.09, ph_ratio: float = 0.12) -> np.ndarray:
+    """우하단 모서리의 생성 반짝이 표식을 인접 패치 복사 + 경계 페더링으로 제거."""
+    h, w, _ = arr.shape
+    patch_w = max(20, int(round(w * pw_ratio)))
+    patch_h = max(20, int(round(h * ph_ratio)))
+    y0 = h - patch_h
+    x0 = w - patch_w
+    if y0 - patch_h < 0 or x0 - patch_w < 0:
+        return arr
+    src_up = arr[y0 - patch_h : y0, x0 : w, :3].astype(np.float32)
+    src_left = arr[y0 : h, x0 - patch_w : x0, :3].astype(np.float32)
+    blended = src_up * 0.55 + src_left * 0.45
+    feather = max(6, min(24, patch_w // 4, patch_h // 4))
+    mask = np.ones((patch_h, patch_w), dtype=np.float32)
+    for y in range(feather):
+        mask[y, :] = np.minimum(mask[y, :], (y + 1) / float(feather))
+    for x in range(feather):
+        mask[:, x] = np.minimum(mask[:, x], (x + 1) / float(feather))
+    mask_img = Image.fromarray((mask * 255).astype(np.uint8), mode="L").filter(
+        ImageFilter.GaussianBlur(radius=3)
+    )
+    mask_f = np.array(mask_img, dtype=np.float32)[:, :, None] / 255.0
+    dst_region = arr[y0:h, x0:w, :3].astype(np.float32)
+    arr[y0:h, x0:w, :3] = np.clip(blended * mask_f + dst_region * (1.0 - mask_f), 0, 255).astype(np.uint8)
+    return arr
+
+
+def clean_room_tile(cell_img: Image.Image, dst_path: Path, clean_corner: bool = False, out_w: int = 640, out_h: int = 360) -> dict:
+    arr = np.array(cell_img.convert("RGBA"), dtype=np.uint8)
+    arr[:, :, 3] = 255
+    if clean_corner:
+        arr = _clean_corner_watermark(arr, pw_ratio=0.10, ph_ratio=0.13)
+    out = Image.fromarray(arr, mode="RGBA").resize((out_w, out_h), Image.Resampling.LANCZOS)
+    dst_path.parent.mkdir(parents=True, exist_ok=True)
+    out.save(dst_path, "PNG")
+    return {
+        "file": str(dst_path.relative_to(OUT_ROOT)).replace("\\", "/"),
+        "size": [out_w, out_h],
+        "mode": "room_tile_clean",
+    }
+
+
+def clean_bg_16_9(src_path: Path, dst_path: Path, out_w: int = 1920, out_h: int = 1080) -> dict:
+    """
+    16:9 순수 배경 2종:
+    - 불투명 RGBA(alpha=255) 유지
+    - 우하단 모서리의 작은 생성 반짝이 표식을 인접 텍스처 패치 복사 + 경계 페더링으로 제거
+    - 1920x1080 Lanczos 리사이즈
+    """
+    img = Image.open(src_path).convert("RGBA")
+    arr = np.array(img, dtype=np.uint8)
+    arr[:, :, 3] = 255
+    h, w, _ = arr.shape
+
+    patch_w = max(32, int(round(w * 0.08)))
+    patch_h = max(32, int(round(h * 0.11)))
+    y0 = h - patch_h
+    x0 = w - patch_w
+
+    src_up = arr[y0 - patch_h : y0, x0 : w, :3].astype(np.float32)
+    src_left = arr[y0 : h, x0 - patch_w : x0, :3].astype(np.float32)
+    blended = src_up * 0.55 + src_left * 0.45
+
+    feather = max(8, min(28, patch_w // 4, patch_h // 4))
+    mask = np.ones((patch_h, patch_w), dtype=np.float32)
+    for y in range(feather):
+        mask[y, :] = np.minimum(mask[y, :], (y + 1) / float(feather))
+    for x in range(feather):
+        mask[:, x] = np.minimum(mask[:, x], (x + 1) / float(feather))
+    mask_img = Image.fromarray((mask * 255).astype(np.uint8), mode="L").filter(
+        ImageFilter.GaussianBlur(radius=3)
+    )
+    mask_f = np.array(mask_img, dtype=np.float32)[:, :, None] / 255.0
+
+    dst_region = arr[y0:h, x0:w, :3].astype(np.float32)
+    arr[y0:h, x0:w, :3] = np.clip(blended * mask_f + dst_region * (1.0 - mask_f), 0, 255).astype(np.uint8)
+
+    out = Image.fromarray(arr, mode="RGBA").resize((out_w, out_h), Image.Resampling.LANCZOS)
+    dst_path.parent.mkdir(parents=True, exist_ok=True)
+    out.save(dst_path, "PNG")
+    return {
+        "file": str(dst_path.relative_to(OUT_ROOT)).replace("\\", "/"),
+        "size": [out_w, out_h],
+        "mode": "bg_clean_16_9",
+        "source": src_path.name,
+        "watermark_patch": [x0, y0, patch_w, patch_h],
+    }
+
+
 def analyze_output(path: Path, mode: str) -> dict:
     """빈 이미지 및 과도한 잔여 흰 테두리 검증."""
     img = Image.open(path).convert("RGBA")
@@ -558,14 +823,12 @@ def main() -> int:
     # B. 실전 게임 에셋 가공 -> public/assets/
     OUT_ROOT.mkdir(parents=True, exist_ok=True)
     manifest: dict = {
-        "version": "1.0.0",
-        "totalExpected": 157,
+        "version": "3.1.0",
+        "totalExpected": 311,
         "assets": {},
         "categories": {},
-        "reservedPhase2": {
-            "sprites/weapons": "무기 16종 (2차 보충 예정, 현재 코드/SVG 폴백)",
-            "ui/seals": "판정용 밀랍 인장 4종 (2차 보충 예정, 현재 CSS/SVG 폴백)",
-            "sprites/minions": "미니언 4종 (2차 보충 예정)",
+        "reservedPhase4": {
+            "avatar/hairs_extra": "헤어/수염 확장 16종 시트 (추후 추가 시 자동 크롭)",
         },
     }
 
@@ -588,7 +851,97 @@ def main() -> int:
         produced_files.add(info["file"])
         print(f"  [OK] {src_name} -> public/assets/{info['file']}")
 
-    print("\n[B-2] 스프라이트 / VFX / UI / 아바타 시트 11종 크롭 및 투명화")
+    print("\n[B-1b] 16:9 순수 배경 2종 가공 (bg_clean_16_9)")
+    manifest["categories"]["backgrounds"] = []
+    for src_name, dst_name in BG_16_9_MAPPING:
+        src_path = RAW_DIR / src_name
+        dst_path = OUT_ROOT / "backgrounds" / dst_name
+        if not src_path.exists():
+            print(f"  [MISS] {src_name}")
+            return 1
+        info = clean_bg_16_9(src_path, dst_path)
+        key = dst_name[:-4]
+        manifest["assets"][f"backgrounds/{key}"] = info
+        manifest["categories"]["backgrounds"].append(info["file"])
+        produced_files.add(info["file"])
+        print(f"  [OK] {src_name} -> public/assets/{info['file']}")
+
+    print("\n[B-1c] 3차 길드 방 모듈 12종 가공 (2x2 room_tile_clean 640x360)")
+    manifest["categories"]["guild_rooms"] = []
+    for src_name, room_names, clean_last in GUILD_ROOM_SHEETS:
+        src_path = RAW_DIR / src_name
+        used_fallback = False
+        if not src_path.exists() and src_name == "기본 4시설 모듈 시트.png":
+            src_path = RAW_DIR / "길드 내부 4시설 횡단면 순수 배경.png"
+            used_fallback = True
+        if not src_path.exists():
+            print(f"  [MISS] {src_name}")
+            return 1
+        sheet_img = Image.open(src_path).convert("RGBA")
+        sw, sh = sheet_img.size
+        cw, ch = sw / 2.0, sh / 2.0
+        for idx, rname in enumerate(room_names):
+            r, c = idx // 2, idx % 2
+            box = (int(round(c * cw)), int(round(r * ch)), int(round((c + 1) * cw)), int(round((r + 1) * ch)))
+            cell = sheet_img.crop(box)
+            dst_path = OUT_ROOT / "guild_rooms" / f"{rname}.png"
+            info = clean_room_tile(cell, dst_path, clean_corner=(clean_last and idx == 3))
+            info["source"] = src_path.name
+            info["fallbackFromInteriorBg"] = used_fallback
+            manifest["assets"][f"guild_rooms/{rname}"] = info
+            manifest["categories"]["guild_rooms"].append(info["file"])
+            produced_files.add(info["file"])
+        note = " (폴백: 길드 내부 4시설 횡단면 순수 배경.png 분할)" if used_fallback else ""
+        print(f"  [OK] {src_path.name} -> 4개 방 모듈{note}")
+
+    print("\n[B-1d] 3차 길드 업그레이드/인터랙션 프롭 8종 가공 (4x2 256x256)")
+    manifest["categories"]["guild_props"] = []
+    gp_src_name, gp_items = GUILD_PROP_SHEET
+    gp_src_path = RAW_DIR / gp_src_name
+    if not gp_src_path.exists():
+        print(f"  [MISS] {gp_src_name}")
+        return 1
+    gp_sheet = Image.open(gp_src_path).convert("RGBA")
+    gsw, gsh = gp_sheet.size
+    gcw, gch = gsw / 4.0, gsh / 2.0
+    gp_out_dir = OUT_ROOT / "guild_props"
+    gp_out_dir.mkdir(parents=True, exist_ok=True)
+    for idx, (pname, pmode) in enumerate(gp_items):
+        r, c = idx // 4, idx % 4
+        mx, my = gcw * 0.015, gch * 0.015
+        box = (
+            int(round(c * gcw + mx)),
+            int(round(r * gch + my)),
+            int(round((c + 1) * gcw - mx)),
+            int(round((r + 1) * gch - my)),
+        )
+        cell = gp_sheet.crop(box)
+        if pname == "ui_room_plaque":
+            carr = np.array(cell, dtype=np.uint8)
+            carr = _clean_corner_watermark(carr, pw_ratio=0.14, ph_ratio=0.18)
+            cell = Image.fromarray(carr, mode="RGBA")
+        processed = apply_mode(cell, pmode)
+        fitted = trim_and_fit(processed, 256, 0.07)
+        dst_path = gp_out_dir / f"{pname}.png"
+        fitted.save(dst_path, "PNG")
+        rel = str(dst_path.relative_to(OUT_ROOT)).replace("\\", "/")
+        stats = analyze_output(dst_path, pmode)
+        if stats["empty"]:
+            empty_issues.append(rel)
+        manifest["assets"][f"guild_props/{pname}"] = {
+            "file": rel,
+            "size": [256, 256],
+            "mode": pmode,
+            "source": gp_src_name,
+            "cell": [r, c],
+            "opaqueRatio": stats["opaqueRatio"],
+            "whiteFringeRatio": stats["whiteFringeRatio"],
+        }
+        manifest["categories"]["guild_props"].append(rel)
+        produced_files.add(rel)
+    print(f"  [OK] {gp_src_name} -> 8개 길드 프롭")
+
+    print("\n[B-2] 스프라이트 / VFX / UI / 아바타 시트 20종 크롭 및 투명화")
     for spec in SHEET_SPECS:
         src_path = RAW_DIR / spec.source_file
         if not src_path.exists():
@@ -651,7 +1004,7 @@ def main() -> int:
     print("\n" + "=" * 72)
     print("검증 리포트")
     print("=" * 72)
-    print(f"총 출력 고유 PNG 개수: {len(produced_files)} / 예상 157")
+    print(f"총 출력 고유 PNG 개수: {len(produced_files)} / 예상 311")
     for cat, items in sorted(manifest["categories"].items()):
         print(f"  - {cat:22s}: {len(items):2d}개")
     print(f"빈 이미지 의심(불투명 < 0.5%): {len(empty_issues)}건")
@@ -662,7 +1015,7 @@ def main() -> int:
         print(f"    ? {item}")
     print(f"manifest.json 저장 완료: {manifest_path}")
 
-    if len(produced_files) != 157 or empty_issues:
+    if len(produced_files) != 311 or empty_issues:
         return 2
     return 0
 

@@ -5,9 +5,23 @@ import { RACES } from '../data/races';
 import { COMBAT_TEMPERAMENTS, LOUNGE_HABITS, QUIRKS } from '../data/traits';
 import { WEAPONS } from '../data/weapons';
 import { useGameStore } from '../store/useGameStore';
-import { getItemIconUrl } from '../utils/assetUrls';
+import { getItemIconUrl, getNpcSpriteUrl, getWeaponSpriteUrl } from '../utils/assetUrls';
 import { CharacterAvatar } from './CharacterAvatar';
 import { WaxSealStamp } from './WaxSealStamp';
+
+const RIVAL_GUILDS = [
+  { id: 'npc_rival_silver', label: '은빛 창단' },
+  { id: 'npc_rival_scales', label: '황금 저울' },
+  { id: 'npc_rival_crow', label: '검은 까마귀' },
+  { id: 'npc_rival_fang', label: '붉은 송곳니' },
+];
+
+const EVENT_NPCS = [
+  { id: 'npc_event_peddler', label: '암상인' },
+  { id: 'npc_event_innkeeper', label: '주점 주인' },
+  { id: 'npc_event_courier', label: '급행 파발' },
+  { id: 'npc_event_noble', label: '귀족 사자' },
+];
 
 const SHOP_PREVIEW_ITEMS = [
   { id: 'item_heal_salve', label: '치료 연고' },
@@ -131,12 +145,22 @@ export function ScoutMarketModal() {
                         </div>
 
                         {/* 무기 & 스킬 요약 */}
-                        <div className="rounded-lg border border-[#a98a5b] bg-[#f7ecd5] px-2 py-1.5 text-[10px]">
-                          <div className="font-black text-[#2a1a0e]">{weapon.name}</div>
-                          <div className="flex items-center gap-1 font-bold text-amber-900">
-                            <Sparkles className="h-3 w-3" />
-                            {weapon.weaponSkill.name} ({weapon.weaponSkill.cooldown}s ·{' '}
-                            {weapon.weaponSkill.statusTagLabel})
+                        <div className="flex items-center gap-2 rounded-lg border border-[#a98a5b] bg-[#f7ecd5] px-2 py-1.5 text-[10px]">
+                          {weapon.spriteKey && (
+                            <img
+                              src={getWeaponSpriteUrl(weapon.spriteKey)}
+                              alt={weapon.name}
+                              className="h-8 w-8 shrink-0 object-contain"
+                            />
+                          )}
+                          <div className="min-w-0">
+                            <div className="truncate font-black text-[#2a1a0e]">{weapon.name}</div>
+                            <div className="flex items-center gap-1 font-bold text-amber-900">
+                              <Sparkles className="h-3 w-3 shrink-0" />
+                              <span className="truncate">
+                                {weapon.weaponSkill.name} ({weapon.weaponSkill.cooldown}s)
+                              </span>
+                            </div>
                           </div>
                         </div>
                       </div>
@@ -194,7 +218,22 @@ export function ScoutMarketModal() {
                   </div>
                 ))}
               </div>
-              <div className="rounded-2xl border-2 border-dashed border-purple-700/60 bg-purple-950/20 p-6 text-center">
+              <div className="grid grid-cols-4 gap-2">
+                {[...RIVAL_GUILDS, ...EVENT_NPCS].map((npc) => (
+                  <div
+                    key={npc.id}
+                    className="flex flex-col items-center rounded-xl border border-purple-700/50 bg-[#231929] p-2 text-center"
+                  >
+                    <img
+                      src={getNpcSpriteUrl(npc.id)}
+                      alt={npc.label}
+                      className="h-12 w-12 object-contain"
+                    />
+                    <span className="mt-1 text-[10px] font-black text-purple-200">{npc.label}</span>
+                  </div>
+                ))}
+              </div>
+              <div className="rounded-2xl border-2 border-dashed border-purple-700/60 bg-purple-950/20 p-5 text-center">
                 <Lock className="mx-auto h-7 w-7 text-purple-400" />
                 <h3 className="mt-2 text-sm font-black text-purple-200">
                   암시장 & AI 라이벌 길드 입찰 경매 (Phase 2 예정)

@@ -16,7 +16,8 @@ import type {
   FloorDecal,
   SlashVfx,
 } from '../types/battle';
-import type { ActiveSynergy, Mercenary, Relationship, StatusTag } from '../types/game';
+import type { ActiveSynergy, CombatBreakdownEntry, Mercenary, Relationship, StatusTag } from '../types/game';
+import { getVeteranBonus } from '../utils/veteranSystem';
 import { SpatialHashGrid } from './SpatialHashGrid';
 import { computeMercenaryStats, findActiveSynergies } from './readinessSeal';
 
@@ -63,6 +64,7 @@ export class BattleSimulator {
   private readonly synergies: ActiveSynergy[];
   private readonly positiveSynergies: ActiveSynergy[];
   private readonly relationDeltaMap: Map<string, BattleRelationDelta> = new Map();
+  private readonly breakdownMap: Map<string, CombatBreakdownEntry> = new Map();
   private readonly battleHighlights: string[] = [];
   private readonly calloutThrottle: Map<string, number> = new Map();
 
@@ -94,8 +96,8 @@ export class BattleSimulator {
     return `${prefix}_${this.idSeq++}`;
   }
 
-  private computeDesiredZoom(enemyCount: number, override?: 'skirmish' | 'horde'): number {
-    if (override === 'skirmish') return 1.4;
+  private computeDesiredZoom(enemyCount: number, override?: 'skirmish' | 'horde' | 'boss'): number {
+    if (override === 'skirmish' || override === 'boss') return 1.25;
     if (override === 'horde') return 0.65;
     if (enemyCount <= 20) return 1.4;
     if (enemyCount <= 60) return 1.0;
@@ -182,6 +184,23 @@ export class BattleSimulator {
       const cls = CLASSES[merc.classId];
       const weapon = WEAPONS[merc.weaponId] ?? WEAPONS[cls.defaultWeaponId];
       const stats = computeMercenaryStats(merc, terrainId, this.config.weaponAtkBonusPct ?? 0);
+      const vet = getVeteranBonus(merc);
+      const vetMult = 1 + vet.statBoostPct / 100;
+
+      this.breakdownMap.set(merc.id, {
+        mercId: merc.id,
+        name: merc.name,
+        raceId: merc.raceId,
+        classId: merc.classId,
+        damageDealt: 0,
+        healingDone: 0,
+        damageTaken: 0,
+        skillCasts: 0,
+        comboTriggers: 0,
+        clashTriggers: 0,
+        heirloomProcs: 0,
+        kills: 0,
+      });
 
       const frontOffset = cls.isRanged ? -150 : -55;
       const startX = arenaWidth * 0.3 + frontOffset + (Math.random() - 0.5) * 26;
@@ -202,6 +221,7 @@ export class BattleSimulator {
         classId: merc.classId,
         combatTemperament: merc.personality.combatTemperament,
         weaponStyle: weapon.style,
+        weaponSpriteKey: weapon.spriteKey,
         weaponColor: weapon.bladeColor,
         weaponGlowColor: weapon.glowColor,
         isHeirloomWeapon: weapon.isHeirloom,
@@ -233,13 +253,13 @@ export class BattleSimulator {
         vy: 0,
         z: 0,
         vz: 0,
-        hp: Math.round(stats.hp * chemiStatMult * (isHorde ? 2.5 : 1.0)),
-        maxHp: Math.round(stats.hp * chemiStatMult * (isHorde ? 2.5 : 1.0)),
-        atk: Math.round(stats.atk * chemiStatMult * hordeHeroBoost),
-        def: Math.round(stats.def * (isHorde ? 1.5 : 1.0)),
+        hp: Math.round(stats.hp * chemiStatMult * vetMult * (isHorde ? 2.5 : 1.0)),
+        maxHp: Math.round(stats.hp * chemiStatMult * vetMult * (isHorde ? 2.5 : 1.0)),
+        atk: Math.round(stats.atk * chemiStatMult * vetMult * hordeHeroBoost),
+        def: Math.round(stats.def * vetMult * (isHorde ? 1.5 : 1.0)),
         spd: stats.spd,
         range: stats.range,
-        critRate: stats.critRate,
+        critRate: Math.min(0.85, stats.critRate + vet.accuracyBonus * 0.005),
         cleaveRadius: cls.cleaveRadius + weapon.cleaveBonus + (isHorde ? 46 : 0),
         knockbackPower:
           cls.knockbackPower + weapon.knockbackBonus + Math.round(merc.stats.str * 0.9) + (isHorde ? 80 : 0),
@@ -291,7 +311,8 @@ export class BattleSimulator {
     const baseAtk = Math.max(5, Math.round(enemyPowerPerUnit * (isHorde ? 0.13 : 0.34) * style.atkMult));
 
     for (let i = 0; i < enemyCount; i++) {
-      const isBoss = Boolean(this.config.namedBoss) && i === enemyCount - 1;
+      const isBossMode = this.config.scaleOverride === 'boss';
+      const isBoss = (Boolean(this.config.namedBoss) || isBossMode) && i === enemyCount - 1;
       const isFlying = !isBoss && Math.random() < style.flyingChance;
       // 약 20%의 적은 후열 원거리(궁수/마법사) 역할 부여 -> 단검 그림자 급습 우선 타겟!
       const isBacklineRanged = !isBoss && !isFlying && i % 5 === 4;
@@ -312,7 +333,9 @@ export class BattleSimulator {
         demon_swarm: 'enemy_rock_golem',
       };
       const enemySpriteId = isBoss
-        ? bossMap[enemyArchetype]
+        ? isBossMode
+          ? 'enemy_rock_golem'
+          : bossMap[enemyArchetype]
         : isFlying
         ? flyingPool[i % flyingPool.length]
         : isBacklineRanged
@@ -333,11 +356,20 @@ export class BattleSimulator {
         y = arenaHeight * (0.2 + Math.random() * 0.6);
       }
 
-      const unitScale = isHorde ? 0.7 + Math.random() * 0.18 : 0.96 + Math.random() * 0.2;
+      const unitScale = isBoss
+        ? isBossMode
+          ? 2.0
+          : 1.5
+        : isHorde
+        ? 0.7 + Math.random() * 0.18
+        : 0.96 + Math.random() * 0.2;
+      const unitHp = isBoss ? Math.round(baseHp * (isBossMode ? 14 : 6)) : baseHp;
+      const unitAtk = isBoss ? Math.round(baseAtk * (isBossMode ? 2.6 : 1.9)) : baseAtk;
+      const unitDef = isBoss ? (isBossMode ? 14 : 9) : isHorde ? 2 : 5;
 
       this.units.push({
         id: this.nextId('enemy'),
-        name: '적군',
+        name: isBoss ? (this.config.namedBoss ?? '대형 바위 골렘') : '적군',
         isAlly: false,
         classId: isBacklineRanged
           ? i % 2 === 0
@@ -378,12 +410,12 @@ export class BattleSimulator {
         vy: 0,
         z: isFlying ? 24 : 0,
         vz: 0,
-        hp: baseHp,
-        maxHp: baseHp,
-        atk: baseAtk,
-        def: isHorde ? 2 : 5,
-        spd: style.spd * (0.9 + Math.random() * 0.22),
-        range: isBacklineRanged ? 190 : 36,
+        hp: unitHp,
+        maxHp: unitHp,
+        atk: unitAtk,
+        def: unitDef,
+        spd: isBoss ? style.spd * 0.78 : style.spd * (0.9 + Math.random() * 0.22),
+        range: isBoss ? 58 : isBacklineRanged ? 190 : 36,
         critRate: 0.05,
         cleaveRadius: 34,
         knockbackPower: 55,
@@ -569,12 +601,49 @@ export class BattleSimulator {
     }
 
     const searchRadius = u.isAlly ? 1050 : 1250;
-    const target = this.grid.findNearest(
-      u.x,
-      u.y,
-      searchRadius,
-      (other) => other.state !== 'dead' && other.isAlly !== u.isAlly
-    );
+    let target: BattleUnit | null = null;
+
+    if (u.isAlly) {
+      // 1) 기존 고정 타겟이 살아있으면 끝까지 추격/점사
+      if (u.targetId) {
+        const existing = this.units.find(
+          (cand) => cand.id === u.targetId && cand.state !== 'dead' && !cand.isAlly
+        );
+        if (existing) target = existing;
+      }
+      // 2) 파티 전술 타겟팅 3종 우선 선정
+      if (!target) {
+        const tactic = this.config.partyTactic ?? 'focus_boss';
+        if (tactic === 'focus_boss') {
+          target =
+            this.units.find((e) => e.state !== 'dead' && !e.isAlly && e.isBoss) ?? null;
+        } else if (tactic === 'focus_backline') {
+          target =
+            this.units.find((e) => e.state !== 'dead' && !e.isAlly && e.isRanged) ?? null;
+        } else if (tactic === 'protect_allies') {
+          const hurtAlly = this.units
+            .filter((a) => a.state !== 'dead' && a.isAlly)
+            .sort((a, b) => a.hp / a.maxHp - b.hp / b.maxHp)[0];
+          if (hurtAlly) {
+            target = this.grid.findNearest(
+              hurtAlly.x,
+              hurtAlly.y,
+              searchRadius,
+              (other) => other.state !== 'dead' && !other.isAlly
+            );
+          }
+        }
+      }
+    }
+
+    if (!target) {
+      target = this.grid.findNearest(
+        u.x,
+        u.y,
+        searchRadius,
+        (other) => other.state !== 'dead' && other.isAlly !== u.isAlly
+      );
+    }
 
     if (!target) {
       u.state = 'idle';
@@ -677,6 +746,13 @@ export class BattleSimulator {
     u.activeSkillTriggered = false;
     u.weaponSkillCooldown = u.weaponSkillInterval;
     this.weaponSkillCount += 1;
+    if (u.mercenaryId) {
+      const bd = this.breakdownMap.get(u.mercenaryId);
+      if (bd) {
+        bd.skillCasts += 1;
+        if (u.isHeirloomWeapon) bd.heirloomProcs += 1;
+      }
+    }
 
     const durations: Record<typeof skill.motion, number> = {
       whirlwind_slash: 0.48,
@@ -1140,8 +1216,19 @@ export class BattleSimulator {
             rule.kind === 'combo'
               ? 1 + (rule.damageMult - 1) * attacker.comboEfficiency
               : rule.damageMult;
-          if (rule.kind === 'combo') this.comboCount += 1;
-          else this.clashCount += 1;
+          if (rule.kind === 'combo') {
+            this.comboCount += 1;
+            if (attacker.mercenaryId) {
+              const bd = this.breakdownMap.get(attacker.mercenaryId);
+              if (bd) bd.comboTriggers += 1;
+            }
+          } else {
+            this.clashCount += 1;
+            if (attacker.mercenaryId) {
+              const bd = this.breakdownMap.get(attacker.mercenaryId);
+              if (bd) bd.clashTriggers += 1;
+            }
+          }
 
           this.pushThrottledCallout(`rx_${attacker.id}_${rule.id}`, 0.65, {
             kind: rule.kind,
@@ -1201,6 +1288,14 @@ export class BattleSimulator {
 
     victim.hp -= finalDmg;
     victim.hitFlashTimer = 0.11;
+    if (attacker.isAlly && attacker.mercenaryId) {
+      const bd = this.breakdownMap.get(attacker.mercenaryId);
+      if (bd) bd.damageDealt += finalDmg;
+    }
+    if (victim.isAlly && victim.mercenaryId) {
+      const bd = this.breakdownMap.get(victim.mercenaryId);
+      if (bd) bd.damageTaken += finalDmg;
+    }
     victim.squashX = 0.78;
     victim.squashY = 1.24;
 
@@ -1558,6 +1653,12 @@ export class BattleSimulator {
     for (const a of allies) {
       if (a.mercenaryId) {
         allyKillMap[a.mercenaryId] = a.kills;
+        const bd = this.breakdownMap.get(a.mercenaryId);
+        if (bd) {
+          bd.kills = a.kills;
+          if (bd.damageDealt === 0 && a.kills > 0) bd.damageDealt = a.kills * Math.round(a.atk * 2.2);
+          bd.damageTaken = Math.max(bd.damageTaken, Math.round(Math.max(0, a.maxHp - a.hp)));
+        }
         const lostRatio = 1 - Math.max(0, a.hp) / a.maxHp;
         const injuryAdd = a.state === 'dead' ? 42 : lostRatio > 0.55 ? Math.round(lostRatio * 28) : 0;
         allyInjuryMap[a.mercenaryId] = injuryAdd;
@@ -1607,6 +1708,7 @@ export class BattleSimulator {
       relationDeltas: Array.from(this.relationDeltaMap.values()),
       grudgeEvents,
       battleHighlights: this.battleHighlights.slice(0, 5),
+      breakdown: Array.from(this.breakdownMap.values()),
     };
   }
 

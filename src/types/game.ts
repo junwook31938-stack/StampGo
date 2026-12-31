@@ -89,6 +89,47 @@ export type MainTab = 'map' | 'contracts' | 'guild' | 'roster';
 
 export type ReadinessSealKind = 'favored' | 'contested' | 'perilous' | 'blind';
 
+export type PartyTactic = 'focus_backline' | 'focus_boss' | 'protect_allies';
+
+export type GuildRoomType =
+  | 'lounge'
+  | 'training'
+  | 'clinic'
+  | 'forge'
+  | 'dormitory'
+  | 'counseling'
+  | 'intel'
+  | 'depot'
+  | 'sanatorium'
+  | 'blackmarket'
+  | 'excavation';
+
+export interface GuildRoomState {
+  id: string;
+  type: GuildRoomType;
+  floor: number; // 지상 1~3층 (1, 2, 3), 지하 -1층 (-1)
+  side: 'left' | 'right';
+  level: 1 | 2 | 3;
+  capacity: number; // Lv.1: 2, Lv.2: 4, Lv.3: 6
+  assignedMercIds: string[];
+  staffId: string | null;
+}
+
+export interface CombatBreakdownEntry {
+  mercId: string;
+  name: string;
+  raceId: RaceId;
+  classId: ClassId;
+  damageDealt: number;
+  healingDone: number;
+  damageTaken: number;
+  skillCasts: number;
+  comboTriggers: number;
+  clashTriggers: number;
+  heirloomProcs: number;
+  kills: number;
+}
+
 export interface BaseStats {
   hp: number;
   atk: number;
@@ -173,6 +214,7 @@ export interface WeaponData {
   name: string;
   style: WeaponStyle;
   groupLabel: string;
+  spriteKey?: string;
   isHeirloom: boolean;
   generation: 0 | 1 | 2 | 3; // 0: 일반, 1: 1G, 2: 2G, 3: 3G+
   lineageNote?: string;
@@ -218,7 +260,11 @@ export interface ChronicleEntry {
 
 export interface MercAppearance {
   bodyId: 'body_standard' | 'body_stocky' | 'body_slim';
+  headId: string;
+  defaultFaceId: string;
   outfitId: string;
+  armsId?: string;
+  bootsId?: string;
   raceHeadId?: string;
   hairId?: string;
   backId?: string;
@@ -251,6 +297,9 @@ export interface Mercenary {
   grudges: EnemyGrudge[];
   chronicle: ChronicleEntry[];
   appearance?: MercAppearance;
+  missionsCompleted?: number;
+  veteranTier?: 0 | 1 | 2 | 3;
+  initialStatSum?: number;
 }
 
 export interface Contract {

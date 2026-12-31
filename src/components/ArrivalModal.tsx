@@ -11,7 +11,7 @@ import { CharacterAvatar } from './CharacterAvatar';
  * - 하단 3분할 요약 박스 (보상 / 대원 상태 / 케미 예고)
  */
 export function ArrivalModal() {
-  const { modal, expeditions, roster, setModal, watchArrivedBattle, skipArrivedBattle } =
+  const { modal, expeditions, roster, lastSettled, setModal, watchArrivedBattle, skipArrivedBattle } =
     useGameStore();
 
   if (modal !== 'arrival') return null;
@@ -41,13 +41,56 @@ export function ArrivalModal() {
 
         <div className="parchment-board flex-1 space-y-5 overflow-y-auto rounded-xl p-4 sm:p-5">
           {arrived.length === 0 ? (
-            <div className="py-12 text-center">
-              <div className="text-base font-black text-[#3a2513]">
-                도착해 전투를 기다리는 원정대가 없습니다.
+            <div className="space-y-4 py-6">
+              <div className="text-center">
+                <div className="text-base font-black text-[#3a2513]">
+                  도착해 전투를 기다리는 원정대가 없습니다.
+                </div>
+                <p className="mt-1 text-xs font-bold text-stone-600">
+                  [CONTRACTS]에서 부대를 파견한 뒤 우하단 END TURN을 눌러 전장에 도착시키세요.
+                </p>
               </div>
-              <p className="mt-1 text-xs font-bold text-stone-600">
-                [CONTRACTS]에서 부대를 파견한 뒤 우하단 END TURN을 눌러 전장에 도착시키세요.
-              </p>
+              {lastSettled && lastSettled.result.breakdown.length > 0 && (
+                <div className="parchment-card rounded-xl p-4">
+                  <div className="mb-2.5 text-xs font-black text-[#4d341b]">
+                    최근 전투 상세 분석표 — {lastSettled.expeditionTitle}
+                  </div>
+                  <div className="space-y-2">
+                    {(() => {
+                      const maxDmg = Math.max(
+                        1,
+                        ...lastSettled.result.breakdown.map((b) => b.damageDealt)
+                      );
+                      return lastSettled.result.breakdown.map((entry) => (
+                        <div key={entry.mercId} className="flex items-center gap-2.5">
+                          <CharacterAvatar
+                            id={entry.mercId}
+                            raceId={entry.raceId}
+                            classId={entry.classId}
+                            name={entry.name}
+                            size="xs"
+                            shape="circle"
+                          />
+                          <div className="min-w-0 flex-1 space-y-0.5 text-[11px]">
+                            <div className="flex items-center justify-between font-black">
+                              <span>{entry.name}</span>
+                              <span className="font-mono text-[10px] text-amber-900">
+                                딜 {entry.damageDealt} · 피격 {entry.damageTaken} · 스킬 {entry.skillCasts} · 콤보 {entry.comboTriggers} · 처치 {entry.kills}
+                              </span>
+                            </div>
+                            <div className="h-2 w-full overflow-hidden rounded-full bg-stone-300">
+                              <div
+                                className="h-full bg-gradient-to-r from-amber-500 to-rose-600"
+                                style={{ width: `${Math.min(100, (entry.damageDealt / maxDmg) * 100)}%` }}
+                              />
+                            </div>
+                          </div>
+                        </div>
+                      ));
+                    })()}
+                  </div>
+                </div>
+              )}
             </div>
           ) : (
             arrived.map((exp) => {
