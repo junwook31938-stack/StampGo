@@ -19,3 +19,6 @@ Thumbs.db
 .env
 .env.*
 !.env.example
+
+# Raw uncompressed source assets (processed outputs live in public/assets/)
+에셋/

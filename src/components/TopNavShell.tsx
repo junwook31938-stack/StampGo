@@ -1,14 +1,16 @@
-import { useEffect, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import {
   BellRing,
   Coins,
   Crown,
   Hammer,
+  SlidersHorizontal,
   StepForward,
   Telescope,
 } from 'lucide-react';
 import { useGameStore } from '../store/useGameStore';
 import type { MainTab } from '../types/game';
+import { AvatarDebugModal } from './AvatarDebugModal';
 
 interface TopNavShellProps {
   children: ReactNode;
@@ -36,6 +38,7 @@ export function TopNavShell({ children, onOpenFinalePreview }: TopNavShellProps)
     endTurn,
     clearToast,
   } = useGameStore();
+  const [avatarDebugOpen, setAvatarDebugOpen] = useState(false);
 
   useEffect(() => {
     if (!toast) return;
@@ -82,6 +85,15 @@ export function TopNavShell({ children, onOpenFinalePreview }: TopNavShellProps)
         </nav>
 
         <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setAvatarDebugOpen(true)}
+            className="flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl border-[2.5px] border-[#160d07] bg-gradient-to-b from-[#6e5d48] to-[#4a3c2d] text-[#faeacc] shadow-[0_3px_0_#160d07] hover:brightness-110"
+            title="개발용 SD 아바타 오프셋 튜닝 디버그"
+          >
+            <SlidersHorizontal className="h-4 w-4" />
+          </button>
+
           <button
             type="button"
             onClick={() => setModal('scout')}
@@ -153,6 +165,7 @@ export function TopNavShell({ children, onOpenFinalePreview }: TopNavShellProps)
       </main>
 
       {/* 우하단 고정 황동 END TURN 버튼 */}
+      <AvatarDebugModal open={avatarDebugOpen} onClose={() => setAvatarDebugOpen(false)} />
       <div className="pointer-events-none fixed bottom-4 right-4 z-30 flex items-center gap-2.5 sm:bottom-5 sm:right-6">
         {movingCount > 0 && (
           <div className="parchment-card pointer-events-auto hidden rounded-xl px-3 py-2 text-xs font-black sm:block">

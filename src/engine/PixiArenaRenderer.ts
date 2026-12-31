@@ -1,13 +1,40 @@
-import { Application, Container, Graphics, RenderTexture, Sprite, Text, TextStyle } from 'pixi.js';
+import {
+  Application,
+  Assets,
+  Container,
+  Graphics,
+  RenderTexture,
+  Sprite,
+  Text,
+  TextStyle,
+  Texture,
+  TilingSprite,
+} from 'pixi.js';
+import { AVATAR_CANVAS_SIZE, resolveSlotAnchor } from '../data/avatarAnchors';
 import { TERRAINS } from '../data/terrains';
-import type { BattleProp, BattleUnit, FloorDecal } from '../types/battle';
+import type { BattleProp, BattleUnit, FloorDecal, SlashVfx } from '../types/battle';
 import type { TerrainId, WeaponStyle } from '../types/game';
+import {
+  getAvatarPartUrl,
+  getEnemySpriteUrl,
+  getPropSpriteUrl,
+  getTileUrl,
+  getVfxUrl,
+} from '../utils/assetUrls';
+import { buildMercAppearance } from '../utils/avatarBuilder';
 import type { BattleSimulator } from './BattleSimulator';
 
 interface UnitVisual {
   root: Container;
   bodyGroup: Container;
-  bodyGfx: Graphics;
+  bodyGfx?: Graphics;
+  enemySprite?: Sprite;
+  faceSprite?: Sprite;
+  fxSprite?: Sprite;
+  defaultFaceId?: string;
+  currentFaceId?: string;
+  defaultFxId?: string;
+  currentFxId?: string;
   shieldGfx: Graphics;
   weaponPivot: Container;
   weaponGfx: Graphics;
@@ -18,10 +45,40 @@ interface UnitVisual {
   lastHitFlash: boolean;
 }
 
+const PROP_TEXTURE_MAP: Record<BattleProp['kind'], string[]> = {
+  tree: ['prop_oak_tree', 'prop_forest_bush', 'prop_tree_stump'],
+  rock: ['prop_cliff_rock', 'prop_rubble_pile', 'prop_broken_statue'],
+  barricade: ['prop_barricade', 'prop_wall_pillar', 'prop_battle_banner'],
+  torch: ['prop_pillar_torch', 'prop_campfire', 'prop_camp_tent'],
+  pillar: ['prop_wall_pillar', 'prop_watchtower_ruin', 'prop_broken_statue'],
+};
+
+const VFX_TEXTURE_MAP: Partial<Record<SlashVfx['kind'], string>> = {
+  crescent: 'vfx_slash_small',
+  whirlwind: 'vfx_slash_large',
+  earthshatter: 'vfx_explosion',
+  cross_slash: 'vfx_slash_large',
+  fan_arrow: 'vfx_arrow_proj',
+  flame_storm: 'vfx_explosion',
+  frost_wave: 'vfx_cone_shockwave',
+  holy_ring: 'vfx_ground_ring',
+  shockwave: 'vfx_ground_ring',
+  reaction_burst: 'vfx_hit_starburst',
+  chemi_wipe: 'vfx_lightning',
+};
+
+const DECAL_IDS = ['decal_crater', 'decal_scorch', 'decal_rubble_bones', 'decal_slash_scar'];
+
+function hexToNumber(hex: string): number {
+  return parseInt(hex.replace('#', ''), 16) || 0xffffff;
+}
+
 /**
- * PixiJS v8 기반 4단 레이어 디오라마 탑다운 아레나 렌더러 (v3).
- * - 무기군별 6종 고유 액티브 스킬 모션(360° 공전, 포물선 도약 내려찍기, 잔상 순간이동 X베기, 부채꼴 5연사, 화염폭풍 발광, 서리파동/신성고리) 완벽 렌더링
- * - Layer 1 RenderTexture 영구 바닥 데칼 베이킹
+ * PixiJS v8 기반 4단 레이어 디오라마 탑다운 아레나 렌더러 (v4 — 1차 에셋 157종 실전 연동).
+ * - Layer 1: tiles/tile_*.png TilingSprite + decal_* RenderTexture 영구 베이킹
+ * - Layer 2: 그림자 (비행 적 3종 그림자 분리)
+ * - Layer 3: 아군 6단 모듈형 SD 아바타 Container (실시간 표정 전환) / 적군 단일 Sprite (보스 1.6x) / 프롭 Sprite
+ * - Layer 4: vfx/vfx_*.png 가산 블렌딩(add) + tint + 팝업 콜아웃
  */
 export class PixiArenaRenderer {
   private app: Application | null = null;
@@ -33,14 +90,71 @@ export class PixiArenaRenderer {
   private layerEntities: Container | null = null;
   private layerVfx: Container | null = null;
   private vfxGfx: Graphics | null = null;
+  private vfxSpritePool: Sprite[] = [];
   private labelLayer: Container | null = null;
   private calloutLayer: Container | null = null;
 
+  private texCache: Map<string, Texture> = new Map();
   private unitVisuals: Map<string, UnitVisual> = new Map();
   private calloutPool: Text[] = [];
   private destroyed = false;
   private cameraX = 700;
   private cameraY = 410;
+
+  private async loadTexSafe(url: string): Promise<Texture | null> {
+    if (this.texCache.has(url)) return this.texCache.get(url)!;
+    try {
+      const tex = await Assets.load<Texture>(url);
+      this.texCache.set(url, tex);
+      return tex;
+    } catch {
+      return null;
+    }
+  }
+
+  private async preloadCoreTextures(simulator: BattleSimulator): Promise<void> {
+    const urls = new Set<string>();
+    urls.add(getTileUrl(simulator.config.terrainId));
+    for (const id of Object.values(PROP_TEXTURE_MAP).flat()) urls.add(getPropSpriteUrl(id));
+    for (const id of Object.values(VFX_TEXTURE_MAP)) if (id) urls.add(getVfxUrl(id));
+    for (const id of DECAL_IDS) urls.add(getVfxUrl(id));
+    // 실시간 표정 전환용 핵심 표정/이펙트
+    urls.add(getAvatarPartUrl('face_hit_wince'));
+    urls.add(getAvatarPartUrl('face_star_hype'));
+    urls.add(getAvatarPartUrl('face_ko_xx'));
+    urls.add(getAvatarPartUrl('fx_anger_vein'));
+
+    for (const u of simulator.units) {
+      if (u.isAlly && u.raceId) {
+        const recipe = buildMercAppearance({
+          id: u.mercenaryId,
+          name: u.name,
+          raceId: u.raceId,
+          classId: u.classId,
+          personality: u.combatTemperament
+            ? { combatTemperament: u.combatTemperament, loungeHabit: 'loner', quirks: [] }
+            : undefined,
+        });
+        [
+          recipe.backId,
+          recipe.bodyId,
+          recipe.outfitId,
+          recipe.raceHeadId,
+          recipe.hatId === 'hat_assassin_hood' ? undefined : recipe.hairId,
+          recipe.faceId,
+          recipe.traitPropId,
+          recipe.hatId,
+          recipe.comicFxId,
+        ].forEach((partId) => {
+          if (partId) urls.add(getAvatarPartUrl(partId));
+        });
+      } else if (u.enemySpriteId) {
+        urls.add(getEnemySpriteUrl(u.enemySpriteId));
+      }
+    }
+
+    await Promise.allSettled(Array.from(urls).map((url) => this.loadTexSafe(url)));
+  }
 
   public async init(hostEl: HTMLElement, simulator: BattleSimulator): Promise<void> {
     const app = new Application();
@@ -52,6 +166,12 @@ export class PixiArenaRenderer {
       autoDensity: true,
     });
 
+    if (this.destroyed) {
+      app.destroy(true);
+      return;
+    }
+
+    await this.preloadCoreTextures(simulator);
     if (this.destroyed) {
       app.destroy(true);
       return;
@@ -76,7 +196,7 @@ export class PixiArenaRenderer {
     this.calloutLayer = new Container();
 
     const { arenaWidth, arenaHeight, terrainId } = simulator.config;
-    this.layerFloor.addChild(this.buildFloorGraphics(terrainId, arenaWidth, arenaHeight));
+    this.buildFloorLayer(terrainId, arenaWidth, arenaHeight);
 
     this.decalRenderTexture = RenderTexture.create({
       width: arenaWidth,
@@ -96,8 +216,8 @@ export class PixiArenaRenderer {
     world.addChild(this.layerEntities);
     world.addChild(this.layerVfx);
 
-    for (const prop of simulator.props) {
-      this.createPropVisual(prop);
+    for (let i = 0; i < simulator.props.length; i++) {
+      this.createPropVisual(simulator.props[i], i);
     }
     for (const unit of simulator.units) {
       this.createUnitVisual(unit);
@@ -107,33 +227,30 @@ export class PixiArenaRenderer {
     this.cameraY = arenaHeight * 0.5;
   }
 
-  private buildFloorGraphics(terrainId: TerrainId, width: number, height: number): Graphics {
+  private buildFloorLayer(terrainId: TerrainId, width: number, height: number): void {
+    if (!this.layerFloor) return;
     const terrain = TERRAINS[terrainId];
+    const tileTex = this.texCache.get(getTileUrl(terrainId));
+
+    if (tileTex) {
+      const tiling = new TilingSprite({ texture: tileTex, width, height });
+      tiling.tileScale.set(0.5, 0.5);
+      this.layerFloor.addChild(tiling);
+
+      const border = new Graphics();
+      border.rect(8, 8, width - 16, height - 16).stroke({ color: 0x0b0806, width: 12, alpha: 0.72 });
+      this.layerFloor.addChild(border);
+      return;
+    }
+
+    // 폴백 그래픽 타일
     const g = new Graphics();
-
     g.rect(0, 0, width, height).fill(terrain.floorBaseColor);
-
-    const tileSize = 64;
-    for (let y = 0; y < height; y += tileSize) {
-      for (let x = 0; x < width; x += tileSize) {
-        if ((x / tileSize + y / tileSize) % 2 === 0) {
-          g.rect(x, y, tileSize, tileSize).fill({ color: terrain.floorAccentColor, alpha: 0.34 });
-        }
-      }
-    }
-
-    for (let x = 0; x <= width; x += tileSize) {
-      g.moveTo(x, 0).lineTo(x, height).stroke({ color: terrain.floorGridColor, width: 1, alpha: 0.35 });
-    }
-    for (let y = 0; y <= height; y += tileSize) {
-      g.moveTo(0, y).lineTo(width, y).stroke({ color: terrain.floorGridColor, width: 1, alpha: 0.35 });
-    }
-
     g.rect(8, 8, width - 16, height - 16).stroke({ color: 0x0b0806, width: 12, alpha: 0.65 });
-    return g;
+    this.layerFloor.addChild(g);
   }
 
-  private createPropVisual(prop: BattleProp): void {
+  private createPropVisual(prop: BattleProp, index: number): void {
     if (!this.layerEntities || !this.layerShadow) return;
 
     const shadow = new Graphics();
@@ -142,26 +259,25 @@ export class PixiArenaRenderer {
     shadow.y = prop.y;
     this.layerShadow.addChild(shadow);
 
-    const g = new Graphics();
-    if (prop.kind === 'tree') {
-      g.roundRect(-5, -14, 10, 18, 3).fill(0x5c3a21).stroke({ color: 0x0b0806, width: 2 });
-      g.circle(0, -24, prop.radius * 0.85).fill(0x1f4d2e).stroke({ color: 0x0b0806, width: 2 });
-      g.circle(-6, -28, prop.radius * 0.55).fill(0x2d6a3e);
-    } else if (prop.kind === 'rock') {
-      g.poly([-18, 4, -14, -16, 4, -22, 18, -8, 16, 6]).fill(0x57534e).stroke({ color: 0x0b0806, width: 2 });
-      g.poly([-12, -14, 4, -20, 12, -8, -4, -4]).fill(0x78716c);
-    } else if (prop.kind === 'barricade') {
-      g.roundRect(-24, -14, 48, 18, 3).fill(0x78350f).stroke({ color: 0x0b0806, width: 2 });
-      g.rect(-20, -18, 6, 24).fill(0x92400e).stroke({ color: 0x0b0806, width: 1.5 });
-      g.rect(14, -18, 6, 24).fill(0x92400e).stroke({ color: 0x0b0806, width: 1.5 });
-    } else if (prop.kind === 'torch') {
-      g.rect(-3, -24, 6, 26).fill(0x44403c).stroke({ color: 0x0b0806, width: 1.5 });
-      g.circle(0, -28, 9).fill({ color: 0xf97316, alpha: 0.9 });
-      g.circle(0, -29, 5).fill({ color: 0xfef08a, alpha: 0.95 });
-    } else {
-      g.roundRect(-12, -32, 24, 36, 4).fill(0x64748b).stroke({ color: 0x0b0806, width: 2 });
+    const pool = PROP_TEXTURE_MAP[prop.kind];
+    const propId = pool[index % pool.length];
+    const tex = this.texCache.get(getPropSpriteUrl(propId));
+
+    if (tex) {
+      const spr = new Sprite(tex);
+      spr.anchor.set(0.5, 0.95);
+      const targetSize = prop.radius * 4.0 * prop.scale;
+      const baseScale = targetSize / Math.max(tex.width, tex.height);
+      spr.scale.set(baseScale);
+      spr.x = prop.x;
+      spr.y = prop.y;
+      spr.zIndex = prop.y;
+      this.layerEntities.addChild(spr);
+      return;
     }
 
+    const g = new Graphics();
+    g.circle(0, -18, prop.radius * 0.85).fill(0x3f6212).stroke({ color: 0x0b0806, width: 2 });
     g.scale.set(prop.scale);
     g.x = prop.x;
     g.y = prop.y;
@@ -173,7 +289,10 @@ export class PixiArenaRenderer {
     if (!this.layerEntities || !this.layerShadow || !this.labelLayer) return;
 
     const shadow = new Graphics();
-    shadow.ellipse(0, 0, unit.radius * 0.95, unit.radius * 0.48).fill({ color: 0x000000, alpha: 0.36 });
+    const shadowScale = unit.isBoss ? 1.6 : 1.0;
+    shadow
+      .ellipse(0, 0, unit.radius * 0.95 * shadowScale, unit.radius * 0.48 * shadowScale)
+      .fill({ color: 0x000000, alpha: unit.isFlying ? 0.28 : 0.36 });
     shadow.x = unit.x;
     shadow.y = unit.y + 4;
     this.layerShadow.addChild(shadow);
@@ -184,9 +303,97 @@ export class PixiArenaRenderer {
     root.zIndex = unit.y;
 
     const bodyGroup = new Container();
-    const bodyGfx = new Graphics();
-    this.drawBeanBody(bodyGfx, unit, false);
-    bodyGroup.addChild(bodyGfx);
+    let bodyGfx: Graphics | undefined;
+    let enemySprite: Sprite | undefined;
+    let faceSprite: Sprite | undefined;
+    let fxSprite: Sprite | undefined;
+    let defaultFaceId: string | undefined;
+    let defaultFxId: string | undefined;
+
+    if (unit.isAlly && unit.raceId) {
+      // 아군 영웅: 6단 모듈형 SD 아바타 조립
+      const recipe = buildMercAppearance({
+        id: unit.mercenaryId,
+        name: unit.name,
+        raceId: unit.raceId,
+        classId: unit.classId,
+        personality: unit.combatTemperament
+          ? { combatTemperament: unit.combatTemperament, loungeHabit: 'loner', quirks: [] }
+          : undefined,
+      });
+      defaultFaceId = recipe.faceId;
+      defaultFxId = recipe.comicFxId;
+
+      const avatarContainer = new Container();
+      const targetHeight = unit.radius * 3.1;
+      const baseScale = targetHeight / AVATAR_CANVAS_SIZE;
+      avatarContainer.scale.set(baseScale);
+
+      const addPart = (
+        slot: Parameters<typeof resolveSlotAnchor>[0],
+        partId?: string,
+        tint?: number
+      ): Sprite | undefined => {
+        if (!partId) return undefined;
+        const tex = this.texCache.get(getAvatarPartUrl(partId));
+        if (!tex) return undefined;
+        const cfg = resolveSlotAnchor(slot, partId, recipe.bodyId);
+        const spr = new Sprite(tex);
+        spr.anchor.set(cfg.anchorX, cfg.anchorY);
+        spr.position.set(cfg.dx, cfg.dy);
+        const sx = (cfg.scaleX ?? 1) * cfg.scale;
+        spr.scale.set(sx, cfg.scale);
+        spr.zIndex = cfg.zIndex;
+        if (tint !== undefined) spr.tint = tint;
+        avatarContainer.addChild(spr);
+        return spr;
+      };
+
+      avatarContainer.sortableChildren = true;
+      addPart('back', recipe.backId);
+      addPart('body', recipe.bodyId, hexToNumber(recipe.skinTint));
+      addPart('outfit', recipe.outfitId);
+      addPart('raceHead', recipe.raceHeadId);
+      if (recipe.hatId !== 'hat_assassin_hood') addPart('hair', recipe.hairId);
+      faceSprite = addPart('face', recipe.faceId);
+      addPart('traitProp', recipe.traitPropId);
+      addPart('hat', recipe.hatId);
+      fxSprite = addPart('comicFx', recipe.comicFxId);
+
+      // fx가 없을 때도 실시간 화남 마크를 띄울 수 있도록 빈 슬롯 준비
+      if (!fxSprite) {
+        const angerTex = this.texCache.get(getAvatarPartUrl('fx_anger_vein'));
+        if (angerTex) {
+          const cfg = resolveSlotAnchor('comicFx', 'fx_anger_vein', recipe.bodyId);
+          fxSprite = new Sprite(angerTex);
+          fxSprite.anchor.set(cfg.anchorX, cfg.anchorY);
+          fxSprite.position.set(cfg.dx, cfg.dy);
+          fxSprite.scale.set(cfg.scale);
+          fxSprite.zIndex = cfg.zIndex;
+          fxSprite.visible = false;
+          avatarContainer.addChild(fxSprite);
+        }
+      }
+
+      // 아군 식별 링
+      const ring = new Graphics();
+      ring.ellipse(0, 2, unit.radius * 0.92, unit.radius * 0.4).stroke({ color: unit.accentColor, width: 2, alpha: 0.85 });
+      bodyGroup.addChild(ring);
+      bodyGroup.addChild(avatarContainer);
+    } else if (unit.enemySpriteId && this.texCache.has(getEnemySpriteUrl(unit.enemySpriteId))) {
+      // 적군 & 보스: 단일 Sprite 1장 (보스 1.6x)
+      const tex = this.texCache.get(getEnemySpriteUrl(unit.enemySpriteId))!;
+      enemySprite = new Sprite(tex);
+      enemySprite.anchor.set(0.5, 0.9);
+      const bossMult = unit.isBoss ? 1.6 : 1.0;
+      const targetSize = unit.radius * 3.0 * bossMult;
+      enemySprite.scale.set(targetSize / Math.max(tex.width, tex.height));
+      bodyGroup.addChild(enemySprite);
+    } else {
+      bodyGfx = new Graphics();
+      this.drawBeanBody(bodyGfx, unit, false);
+      bodyGroup.addChild(bodyGfx);
+    }
 
     const shieldGfx = new Graphics();
     shieldGfx.circle(0, -unit.radius, unit.radius * 1.45).stroke({ color: 0xfef08a, width: 2.5, alpha: 0.8 });
@@ -203,8 +410,10 @@ export class PixiArenaRenderer {
     weaponPivot.addChild(weaponGlowGfx);
 
     const weaponGfx = new Graphics();
-    this.drawFloatingWeapon(weaponGfx, unit.weaponStyle, unit.weaponColor, unit.weaponGlowColor, unit.isAlly);
-    weaponGfx.scale.set(1.3 * unit.scale);
+    if (unit.isAlly) {
+      this.drawFloatingWeapon(weaponGfx, unit.weaponStyle, unit.weaponColor, unit.weaponGlowColor, unit.isAlly);
+      weaponGfx.scale.set(1.3 * unit.scale);
+    }
     weaponPivot.addChild(weaponGfx);
 
     bodyGroup.addChild(weaponPivot);
@@ -250,6 +459,13 @@ export class PixiArenaRenderer {
       root,
       bodyGroup,
       bodyGfx,
+      enemySprite,
+      faceSprite,
+      fxSprite,
+      defaultFaceId,
+      currentFaceId: defaultFaceId,
+      defaultFxId,
+      currentFxId: defaultFxId,
       shieldGfx,
       weaponPivot,
       weaponGfx,
@@ -271,19 +487,9 @@ export class PixiArenaRenderer {
     g.roundRect(-r * 0.72, -r * 1.15, r * 1.44, r * 1.2, r * 0.62)
       .fill(accentCol)
       .stroke({ color: outlineCol, width: 2.4 });
-
     g.circle(0, -r * 1.55, r * 0.78)
       .fill(bodyCol)
       .stroke({ color: outlineCol, width: 2.4 });
-
-    if (!isHitFlash) {
-      g.circle(r * 0.22, -r * 1.58, Math.max(1.5, r * 0.11)).fill(0x0b0806);
-      g.circle(r * 0.5, -r * 1.58, Math.max(1.5, r * 0.11)).fill(0x0b0806);
-    }
-
-    if (unit.isAlly && !isHitFlash) {
-      g.ellipse(0, 2, r * 0.9, r * 0.4).stroke({ color: unit.accentColor, width: 2, alpha: 0.8 });
-    }
   }
 
   private drawFloatingWeapon(
@@ -297,7 +503,6 @@ export class PixiArenaRenderer {
     if (glowColor) {
       g.circle(0, -10, 12).fill({ color: glowColor, alpha: 0.25 });
     }
-
     if (style === 'sword') {
       g.rect(-2.2, -23, 4.4, 21).fill(color).stroke({ color: 0x0b0806, width: 1.5 });
       g.rect(-6.5, -3, 13, 3).fill(0xd97706).stroke({ color: 0x0b0806, width: 1 });
@@ -325,7 +530,6 @@ export class PixiArenaRenderer {
       g.rect(-2, -14, 4, 18).fill(0x78350f).stroke({ color: 0x0b0806, width: 1.2 });
       g.rect(-11, -12, 22, 4).fill(color).stroke({ color: 0x0b0806, width: 1.4 });
     } else {
-      // fire_staff / frost_staff / holy_staff
       g.rect(-1.8, -18, 3.6, 26).fill(0x78350f).stroke({ color: 0x0b0806, width: 1 });
       g.circle(0, -20, 6).fill(color).stroke({ color: 0x0b0806, width: 1.5 });
       if (style === 'holy_staff') {
@@ -335,13 +539,40 @@ export class PixiArenaRenderer {
   }
 
   public sync(simulator: BattleSimulator): void {
-    if (!this.app || !this.world || !this.vfxGfx || !this.calloutLayer) return;
+    if (!this.app || !this.world || !this.vfxGfx || !this.calloutLayer || !this.layerFloor || !this.layerVfx) return;
 
-    // 1) RenderTexture 베이킹
+    // 1) RenderTexture 영구 바닥 데칼 베이킹 (decal_* 스프라이트 우선)
     if (simulator.newDecals.length > 0 && this.decalRenderTexture && this.decalStampGfx) {
+      const decalContainer = new Container();
+      let hasSpriteDecal = false;
       this.decalStampGfx.clear();
-      for (const decal of simulator.newDecals) {
-        this.drawDecalStamp(this.decalStampGfx, decal);
+
+      for (let i = 0; i < simulator.newDecals.length; i++) {
+        const decal = simulator.newDecals[i];
+        const decalId = decal.kind === 'scorch' ? 'decal_scorch' : DECAL_IDS[i % DECAL_IDS.length];
+        const tex = this.texCache.get(getVfxUrl(decalId));
+        if (tex) {
+          const spr = new Sprite(tex);
+          spr.anchor.set(0.5, 0.5);
+          spr.position.set(decal.x, decal.y);
+          spr.rotation = decal.rotation;
+          const s = (decal.radius * 2.2) / Math.max(tex.width, tex.height);
+          spr.scale.set(s, s * 0.72);
+          spr.alpha = Math.min(0.85, decal.alpha + 0.15);
+          decalContainer.addChild(spr);
+          hasSpriteDecal = true;
+        } else {
+          this.drawDecalStamp(this.decalStampGfx, decal);
+        }
+      }
+
+      if (hasSpriteDecal) {
+        this.app.renderer.render({
+          container: decalContainer,
+          target: this.decalRenderTexture,
+          clear: false,
+        });
+        decalContainer.destroy({ children: true });
       }
       this.app.renderer.render({
         container: this.decalStampGfx,
@@ -352,7 +583,7 @@ export class PixiArenaRenderer {
       simulator.newDecals.length = 0;
     }
 
-    // 2) 유닛 동기화 + 무기 스킬 모션
+    // 2) 유닛 동기화 + 실시간 표정 전환
     let allySumX = 0;
     let allySumY = 0;
     let allyCount = 0;
@@ -391,11 +622,57 @@ export class PixiArenaRenderer {
 
       const isFlash = u.hitFlashTimer > 0;
       if (isFlash !== vis.lastHitFlash) {
-        this.drawBeanBody(vis.bodyGfx, u, isFlash);
+        if (vis.enemySprite) {
+          vis.enemySprite.tint = isFlash ? 0xffdddd : 0xffffff;
+        }
+        if (vis.bodyGfx) {
+          this.drawBeanBody(vis.bodyGfx, u, isFlash);
+        }
         vis.lastHitFlash = isFlash;
       }
 
-      // 무기 공전(회전 대베기) vs 일반 떠다니는 무기 오프셋
+      // 아군 실시간 표정 / 만화 FX 전환
+      if (u.isAlly && vis.faceSprite && vis.defaultFaceId) {
+        const hpRatio = u.hp / Math.max(1, u.maxHp);
+        const desiredFace =
+          hpRatio < 0.25
+            ? 'face_ko_xx'
+            : isFlash
+            ? 'face_hit_wince'
+            : u.state === 'skill' || u.weaponGlowActive
+            ? 'face_star_hype'
+            : vis.defaultFaceId;
+
+        if (desiredFace !== vis.currentFaceId) {
+          const faceTex = this.texCache.get(getAvatarPartUrl(desiredFace));
+          if (faceTex) {
+            vis.faceSprite.texture = faceTex;
+            vis.currentFaceId = desiredFace;
+          }
+        }
+      }
+
+      if (u.isAlly && vis.fxSprite) {
+        const showAnger = u.knockbackTimer > 0 || u.state === 'skill';
+        if (showAnger) {
+          const angerTex = this.texCache.get(getAvatarPartUrl('fx_anger_vein'));
+          if (angerTex && vis.currentFxId !== 'fx_anger_vein') {
+            vis.fxSprite.texture = angerTex;
+            vis.currentFxId = 'fx_anger_vein';
+          }
+          vis.fxSprite.visible = true;
+        } else if (vis.defaultFxId) {
+          const defTex = this.texCache.get(getAvatarPartUrl(vis.defaultFxId));
+          if (defTex && vis.currentFxId !== vis.defaultFxId) {
+            vis.fxSprite.texture = defTex;
+            vis.currentFxId = vis.defaultFxId;
+          }
+          vis.fxSprite.visible = true;
+        } else {
+          vis.fxSprite.visible = false;
+        }
+      }
+
       if (u.weaponOrbitRadius > 0) {
         vis.weaponPivot.x = Math.cos(u.weaponOrbitAngle) * u.weaponOrbitRadius;
         vis.weaponPivot.y = -u.radius * 0.8 + Math.sin(u.weaponOrbitAngle) * u.weaponOrbitRadius * 0.65;
@@ -417,111 +694,42 @@ export class PixiArenaRenderer {
       }
     }
 
-    // 3) Layer 4 VFX (기본 + 6종 무기군 고유 스킬 VFX)
+    // 3) Layer 4 VFX: 가산 블렌딩(add) + tint 스프라이트 풀 + 폴백 선형 VFX
     this.vfxGfx.clear();
+    let vfxSprIdx = 0;
+
     for (let i = 0; i < simulator.vfx.length; i++) {
       const fx = simulator.vfx[i];
       const t = Math.max(0, fx.life / fx.maxLife);
+      const vfxId = VFX_TEXTURE_MAP[fx.kind];
+      const tex = vfxId ? this.texCache.get(getVfxUrl(vfxId)) : undefined;
 
-      if (fx.kind === 'crescent') {
-        const arcSpan = 1.65;
-        const r = fx.radius * (0.8 + (1 - t) * 0.28);
-        this.vfxGfx
-          .arc(fx.x, fx.y - 10, r, fx.angle - arcSpan * 0.5, fx.angle + arcSpan * 0.5)
-          .stroke({ color: fx.color, width: Math.max(3, 16 * t), alpha: t * 0.92 });
-      } else if (fx.kind === 'whirlwind') {
-        // 360° 원형 회전 대베기 이중 링
-        const r = fx.radius * (0.65 + (1 - t) * 0.4);
-        this.vfxGfx
-          .circle(fx.x, fx.y, r)
-          .stroke({ color: fx.color, width: Math.max(4, 18 * t), alpha: t * 0.92 });
-        this.vfxGfx
-          .circle(fx.x, fx.y, r * 0.72)
-          .stroke({ color: 0xffffff, width: Math.max(2, 8 * t), alpha: t * 0.85 });
-      } else if (fx.kind === 'earthshatter') {
-        // 대지 분쇄 충격파 + 방사형 균열
-        const r = fx.radius * (0.35 + (1 - t) * 0.75);
-        this.vfxGfx
-          .circle(fx.x, fx.y, r)
-          .fill({ color: fx.color, alpha: t * 0.26 })
-          .stroke({ color: 0xfef08a, width: 7 * t, alpha: t });
-        for (let k = 0; k < 6; k++) {
-          const a = (k / 6) * Math.PI * 2;
-          this.vfxGfx
-            .moveTo(fx.x, fx.y)
-            .lineTo(fx.x + Math.cos(a) * r, fx.y + Math.sin(a) * r)
-            .stroke({ color: 0x1c1917, width: 3 * t, alpha: t * 0.75 });
+      if (tex) {
+        while (this.vfxSpritePool.length <= vfxSprIdx) {
+          const s = new Sprite();
+          s.anchor.set(0.5, 0.5);
+          s.blendMode = 'add';
+          this.layerVfx.addChildAt(s, 1);
+          this.vfxSpritePool.push(s);
         }
-      } else if (fx.kind === 'cross_slash') {
-        // X자 교차 베기
-        const len = fx.radius * 0.85;
-        this.vfxGfx
-          .moveTo(fx.x - len, fx.y - len)
-          .lineTo(fx.x + len, fx.y + len)
-          .stroke({ color: fx.color, width: 9 * t, alpha: t });
-        this.vfxGfx
-          .moveTo(fx.x + len, fx.y - len)
-          .lineTo(fx.x - len, fx.y + len)
-          .stroke({ color: 0xffffff, width: 7 * t, alpha: t });
-      } else if (fx.kind === 'afterimage' && fx.targetX !== undefined && fx.targetY !== undefined) {
-        // 순간이동 잔상 + 이동 선
-        this.vfxGfx
-          .circle(fx.x, fx.y - 12, fx.radius)
-          .fill({ color: fx.color, alpha: t * 0.45 });
-        this.vfxGfx
-          .moveTo(fx.x, fx.y - 10)
-          .lineTo(fx.targetX, fx.targetY - 10)
-          .stroke({ color: fx.color, width: 5 * t, alpha: t * 0.7 });
-      } else if (fx.kind === 'fan_arrow' && fx.targetX !== undefined && fx.targetY !== undefined) {
-        // 부채꼴 관통 화살 궤적
-        this.vfxGfx
-          .moveTo(fx.x, fx.y)
-          .lineTo(fx.targetX, fx.targetY)
-          .stroke({ color: fx.color, width: 4.5 * t, alpha: t * 0.95 });
-      } else if (fx.kind === 'flame_storm') {
-        // 화염 폭풍 원형 장판 폭발
-        const r = fx.radius * (0.45 + (1 - t) * 0.6);
-        this.vfxGfx
-          .circle(fx.x, fx.y, r)
-          .fill({ color: fx.color, alpha: t * 0.36 })
-          .stroke({ color: 0xfef08a, width: 8 * t, alpha: t });
-        this.vfxGfx
-          .circle(fx.x, fx.y, r * 0.55)
-          .fill({ color: 0xfef08a, alpha: t * 0.42 });
-      } else if (fx.kind === 'frost_wave') {
-        // 전방 부채꼴 냉기 서리 파동
-        const r = fx.radius * (0.4 + (1 - t) * 0.68);
-        this.vfxGfx
-          .arc(fx.x, fx.y, r, fx.angle - 0.75, fx.angle + 0.75)
-          .stroke({ color: fx.color, width: 18 * t, alpha: t * 0.9 });
-        this.vfxGfx
-          .arc(fx.x, fx.y, r * 0.72, fx.angle - 0.65, fx.angle + 0.65)
-          .stroke({ color: 0xe0f2fe, width: 8 * t, alpha: t * 0.85 });
-      } else if (fx.kind === 'holy_ring') {
-        // 신성 축복 고리
-        const r = fx.radius * (0.45 + (1 - t) * 0.65);
-        this.vfxGfx
-          .circle(fx.x, fx.y, r)
-          .fill({ color: fx.color, alpha: t * 0.2 })
-          .stroke({ color: 0xfef9c3, width: 10 * t, alpha: t * 0.95 });
-      } else if (fx.kind === 'shockwave' || fx.kind === 'reaction_burst') {
-        const r = fx.radius * (0.35 + (1 - t) * 0.85);
-        this.vfxGfx
-          .circle(fx.x, fx.y, r)
-          .fill({ color: fx.color, alpha: t * 0.28 })
-          .stroke({ color: 0xfef08a, width: 4 * t, alpha: t });
+        const spr = this.vfxSpritePool[vfxSprIdx++];
+        spr.visible = true;
+        spr.texture = tex;
+        spr.position.set(fx.x, fx.y - 8);
+        spr.rotation = fx.angle;
+        spr.tint = fx.color;
+        spr.alpha = Math.min(1, t * 1.1);
+        const rScale = (fx.radius * (1.2 + (1 - t) * 0.65)) / Math.max(tex.width, tex.height);
+        spr.scale.set(rScale);
       } else if (fx.kind === 'projectile' && fx.targetX !== undefined && fx.targetY !== undefined) {
-        this.vfxGfx
-          .moveTo(fx.x, fx.y)
-          .lineTo(fx.targetX, fx.targetY)
-          .stroke({ color: fx.color, width: 3, alpha: t });
-      } else if (fx.kind === 'chemi_wipe') {
-        const r = fx.radius * (1 - t * 0.78);
-        this.vfxGfx
-          .circle(fx.x, fx.y, r)
-          .fill({ color: fx.color, alpha: t * 0.22 })
-          .stroke({ color: 0xffffff, width: 12 * t, alpha: t * 0.95 });
+        this.vfxGfx.moveTo(fx.x, fx.y).lineTo(fx.targetX, fx.targetY).stroke({ color: fx.color, width: 3, alpha: t });
+      } else if (fx.kind === 'afterimage' && fx.targetX !== undefined && fx.targetY !== undefined) {
+        this.vfxGfx.moveTo(fx.x, fx.y - 10).lineTo(fx.targetX, fx.targetY - 10).stroke({ color: fx.color, width: 5 * t, alpha: t * 0.7 });
       }
+    }
+
+    for (let i = vfxSprIdx; i < this.vfxSpritePool.length; i++) {
+      this.vfxSpritePool[i].visible = false;
     }
 
     // 4) Layer 4 데미지 / COMBO / CLASH / 자충우돌 / 무기 스킬 팝업 텍스트
@@ -553,15 +761,7 @@ export class PixiArenaRenderer {
         item.alpha = Math.min(1, (data.life / data.maxLife) * 1.5);
         item.style.fill = data.color;
         item.scale.set(
-          data.kind === 'skill'
-            ? 1.15
-            : data.kind === 'combo'
-            ? 1.25
-            : data.kind === 'bump'
-            ? 1.1
-            : data.isCrit
-            ? 1.2
-            : 0.95
+          data.kind === 'skill' ? 1.15 : data.kind === 'combo' ? 1.25 : data.kind === 'bump' ? 1.1 : data.isCrit ? 1.2 : 0.95
         );
       } else {
         item.visible = false;
@@ -595,10 +795,6 @@ export class PixiArenaRenderer {
         color: decal.color,
         alpha: decal.alpha,
       });
-      g.circle(decal.x + decal.radius * 0.4, decal.y - 2, decal.radius * 0.42).fill({
-        color: 0x0b0806,
-        alpha: decal.alpha * 0.72,
-      });
     }
   }
 
@@ -606,6 +802,7 @@ export class PixiArenaRenderer {
     this.destroyed = true;
     this.unitVisuals.clear();
     this.calloutPool.length = 0;
+    this.vfxSpritePool.length = 0;
     if (this.decalRenderTexture) {
       this.decalRenderTexture.destroy(true);
       this.decalRenderTexture = null;

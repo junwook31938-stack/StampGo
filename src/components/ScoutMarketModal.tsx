@@ -5,11 +5,33 @@ import { RACES } from '../data/races';
 import { COMBAT_TEMPERAMENTS, LOUNGE_HABITS, QUIRKS } from '../data/traits';
 import { WEAPONS } from '../data/weapons';
 import { useGameStore } from '../store/useGameStore';
+import { getItemIconUrl } from '../utils/assetUrls';
 import { CharacterAvatar } from './CharacterAvatar';
+import { WaxSealStamp } from './WaxSealStamp';
+
+const SHOP_PREVIEW_ITEMS = [
+  { id: 'item_heal_salve', label: '치료 연고' },
+  { id: 'item_fire_oil', label: '화염유' },
+  { id: 'item_smoke_bomb', label: '연막탄' },
+  { id: 'item_frost_potion', label: '서리 물약' },
+  { id: 'item_express_carriage', label: '급행 마차' },
+  { id: 'item_camp_rations', label: '야영 식량' },
+  { id: 'item_scout_compass', label: '정찰 나침반' },
+  { id: 'item_antidote_vial', label: '해독제' },
+  { id: 'gift_dwarf_ale', label: '드워프 에일' },
+  { id: 'gift_elf_poetry', label: '엘프 시집' },
+  { id: 'gift_whetstone', label: '숫돌' },
+  { id: 'gift_ruby_brooch', label: '루비 브로치' },
+  { id: 'item_reconcile_tea', label: '화해의 차' },
+  { id: 'item_indulgence_scroll', label: '면죄부' },
+  { id: 'item_treasure_map', label: '보물지도' },
+  { id: 'item_blackmarket_chest', label: '암시장 상자' },
+];
 
 export function ScoutMarketModal() {
   const { modal, scoutCandidates, gold, setModal, hireScout } = useGameStore();
   const [subTab, setSubTab] = useState<'scout' | 'blackmarket'>('scout');
+  const [hiredStampId, setHiredStampId] = useState<string | null>(null);
 
   if (modal !== 'scout') return null;
 
@@ -119,11 +141,22 @@ export function ScoutMarketModal() {
                         </div>
                       </div>
 
-                      <div className="flex gap-1.5">
+                      <div className="relative flex gap-1.5">
+                        {hiredStampId === cand.id && (
+                          <div className="pointer-events-none absolute -top-16 right-0 z-20">
+                            <WaxSealStamp stampId="hire" size={96} />
+                          </div>
+                        )}
                         <button
                           type="button"
                           disabled={gold < 240}
-                          onClick={() => hireScout(cand.id)}
+                          onClick={() => {
+                            setHiredStampId(cand.id);
+                            window.setTimeout(() => {
+                              hireScout(cand.id);
+                              setHiredStampId(null);
+                            }, 200);
+                          }}
                           className="brass-btn min-h-[44px] flex-1 rounded-xl text-xs font-black disabled:opacity-40"
                         >
                           HIRE (240G)
@@ -143,14 +176,33 @@ export function ScoutMarketModal() {
               )}
             </div>
           ) : (
-            <div className="rounded-2xl border-2 border-dashed border-purple-700/60 bg-purple-950/20 p-8 text-center">
-              <Lock className="mx-auto h-8 w-8 text-purple-400" />
-              <h3 className="mt-2 text-base font-black text-purple-200">
-                암시장 & AI 라이벌 길드 입찰 경매 (Phase 2 예정)
-              </h3>
-              <p className="mt-1 text-xs text-stone-400">
-                위장 고용, S급 용병 공개 호가/밀봉 입찰 경쟁은 Phase 2에서 개방됩니다.
-              </p>
+            <div className="space-y-4">
+              <div className="grid grid-cols-4 gap-2 sm:grid-cols-8">
+                {SHOP_PREVIEW_ITEMS.map((item) => (
+                  <div
+                    key={item.id}
+                    className="parchment-card flex flex-col items-center rounded-xl p-2 text-center"
+                  >
+                    <img
+                      src={getItemIconUrl(item.id)}
+                      alt={item.label}
+                      className="h-10 w-10 object-contain"
+                    />
+                    <span className="mt-1 line-clamp-1 text-[9px] font-black text-[#2a1c11]">
+                      {item.label}
+                    </span>
+                  </div>
+                ))}
+              </div>
+              <div className="rounded-2xl border-2 border-dashed border-purple-700/60 bg-purple-950/20 p-6 text-center">
+                <Lock className="mx-auto h-7 w-7 text-purple-400" />
+                <h3 className="mt-2 text-sm font-black text-purple-200">
+                  암시장 & AI 라이벌 길드 입찰 경매 (Phase 2 예정)
+                </h3>
+                <p className="mt-1 text-xs text-stone-400">
+                  위장 고용, 보급품·선물 구매 및 S급 용병 입찰 경쟁은 Phase 2에서 개방됩니다.
+                </p>
+              </div>
             </div>
           )}
         </div>

@@ -216,6 +216,20 @@ export interface ChronicleEntry {
   summary: string;
 }
 
+export interface MercAppearance {
+  bodyId: 'body_standard' | 'body_stocky' | 'body_slim';
+  outfitId: string;
+  raceHeadId?: string;
+  hairId?: string;
+  backId?: string;
+  faceId: string;
+  traitPropId?: string;
+  hatId?: string;
+  comicFxId?: string;
+  skinTint: string;
+  hairTint?: string;
+}
+
 export interface Mercenary {
   id: string;
   name: string;
@@ -236,6 +250,7 @@ export interface Mercenary {
   battles: number;
   grudges: EnemyGrudge[];
   chronicle: ChronicleEntry[];
+  appearance?: MercAppearance;
 }
 
 export interface Contract {

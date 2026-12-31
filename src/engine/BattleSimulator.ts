@@ -291,9 +291,35 @@ export class BattleSimulator {
     const baseAtk = Math.max(5, Math.round(enemyPowerPerUnit * (isHorde ? 0.13 : 0.34) * style.atkMult));
 
     for (let i = 0; i < enemyCount; i++) {
-      const isFlying = Math.random() < style.flyingChance;
+      const isBoss = Boolean(this.config.namedBoss) && i === enemyCount - 1;
+      const isFlying = !isBoss && Math.random() < style.flyingChance;
       // 약 20%의 적은 후열 원거리(궁수/마법사) 역할 부여 -> 단검 그림자 급습 우선 타겟!
-      const isBacklineRanged = !isFlying && i % 5 === 4;
+      const isBacklineRanged = !isBoss && !isFlying && i % 5 === 4;
+
+      const flyingPool = ['enemy_gargoyle', 'enemy_griffin', 'enemy_wyvern'];
+      const groundPool: Record<BattleConfig['enemyArchetype'], string[]> = {
+        goblin: ['enemy_goblin_infantry', 'enemy_goblin_shaman', 'enemy_wild_wolf'],
+        bandit: ['enemy_bandit_raider', 'enemy_mountain_crossbow', 'enemy_shadow_assassin'],
+        orc_raider: ['enemy_orc_warrior', 'enemy_orc_berserker'],
+        undead_horde: ['enemy_undead_skeleton', 'enemy_swamp_leech'],
+        demon_swarm: ['enemy_shadow_assassin', 'enemy_dark_knight_captain'],
+      };
+      const bossMap: Record<BattleConfig['enemyArchetype'], string> = {
+        goblin: 'enemy_goblin_shaman',
+        bandit: 'enemy_dark_knight_captain',
+        orc_raider: 'enemy_orc_warchief',
+        undead_horde: 'enemy_dark_knight_captain',
+        demon_swarm: 'enemy_rock_golem',
+      };
+      const enemySpriteId = isBoss
+        ? bossMap[enemyArchetype]
+        : isFlying
+        ? flyingPool[i % flyingPool.length]
+        : isBacklineRanged
+        ? enemyArchetype === 'goblin'
+          ? 'enemy_goblin_shaman'
+          : 'enemy_mountain_crossbow'
+        : groundPool[enemyArchetype][i % groundPool[enemyArchetype].length];
 
       let x: number;
       let y: number;
@@ -380,6 +406,8 @@ export class BattleSimulator {
         isRanged: isBacklineRanged,
         canLeap: false,
         isFlying,
+        isBoss,
+        enemySpriteId,
         kills: 0,
         targetId: null,
       });
@@ -1417,6 +1445,10 @@ export class BattleSimulator {
       relationType: relType,
       pairNames: [syn.memberA.name, syn.memberB.name],
       pairColors: [raceA.accentHex, raceB.accentHex],
+      pairMeta: [
+        { id: syn.memberA.id, raceId: syn.memberA.raceId, classId: syn.memberA.classId, name: syn.memberA.name },
+        { id: syn.memberB.id, raceId: syn.memberB.raceId, classId: syn.memberB.classId, name: syn.memberB.name },
+      ],
       skillName: syn.relation.chemiSkillName,
       quote: syn.relation.quote,
       accentHex,

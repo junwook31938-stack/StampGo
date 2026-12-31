@@ -1,6 +1,7 @@
 import { AlertCircle, BellRing, Compass, Flame, MapPin, Navigation, ScrollText } from 'lucide-react';
 import { TERRAIN_LIST } from '../data/terrains';
 import { useGameStore } from '../store/useGameStore';
+import { getTerrainIconUrl } from '../utils/assetUrls';
 
 /**
  * MAP 탭: 원목 프레임 + 양피지 대륙 원정 지도 (5대 지형 노드, 출발/복귀 점선, 3T 사건 예고)
@@ -141,7 +142,14 @@ export function GuildMapView() {
                       : 'bg-[#362417] text-amber-100 hover:bg-[#493120]'
                   }`}
                 >
-                  <span className="text-xs font-black">{terrain.name}</span>
+                  <span className="flex items-center gap-1.5 text-xs font-black">
+                    <img
+                      src={getTerrainIconUrl(terrain.id)}
+                      alt={terrain.name}
+                      className="h-5 w-5 rounded object-contain"
+                    />
+                    {terrain.name}
+                  </span>
                   <span className="text-[10px] opacity-85">
                     {hasArrived
                       ? '⚔️ ARRIVED!'

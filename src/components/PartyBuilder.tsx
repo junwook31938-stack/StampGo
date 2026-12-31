@@ -20,7 +20,9 @@ import { WEAPONS, WEAPON_LIST } from '../data/weapons';
 import { computeStaffBuffs, evaluateReadinessSeal } from '../engine/readinessSeal';
 import { useGameStore } from '../store/useGameStore';
 import type { Mercenary, ReadinessSealKind, RelationType } from '../types/game';
+import { getTerrainIconUrl } from '../utils/assetUrls';
 import { CharacterAvatar } from './CharacterAvatar';
+import { WaxSealStamp } from './WaxSealStamp';
 
 const RELATION_STYLE: Record<
   RelationType,
@@ -106,6 +108,7 @@ export function PartyBuilder() {
   const [hoveredMercId, setHoveredMercId] = useState<string | null>(null);
   const [hoveredRelationId, setHoveredRelationId] = useState<string | null>(null);
   const [editingWeaponMercId, setEditingWeaponMercId] = useState<string | null>(null);
+  const [dispatchStamped, setDispatchStamped] = useState(false);
 
   const contract = contracts.find((c) => c.id === selectedContractId) ?? contracts[0];
   const terrain = TERRAINS[contract.terrainId];
@@ -292,8 +295,13 @@ export function PartyBuilder() {
             <div className="min-w-0 flex-1 space-y-1">
               <div className="flex flex-wrap items-center gap-1.5">
                 <span
-                  className={`rounded border px-2 py-0.5 text-[10px] font-black ${terrain.badgeColor}`}
+                  className={`inline-flex items-center gap-1 rounded border px-2 py-0.5 text-[10px] font-black ${terrain.badgeColor}`}
                 >
+                  <img
+                    src={getTerrainIconUrl(contract.terrainId)}
+                    alt={terrain.name}
+                    className="h-3.5 w-3.5 object-contain"
+                  />
                   {terrain.name}
                 </span>
                 <span className="inline-flex items-center gap-1 rounded bg-[#2a1c12] px-2 py-0.5 text-[10px] font-black text-amber-200">
@@ -584,8 +592,13 @@ export function PartyBuilder() {
       </section>
 
       {/* 우측 3컬럼: 대형 밀랍 봉인 인장 + 천칭 바 + 미니 인장 3종 + DISPATCH */}
-      <aside className="flex flex-col gap-3 pb-16 lg:col-span-3">
-        <div className="wood-frame flex-1 rounded-2xl p-2.5">
+      <aside className={`flex flex-col gap-3 pb-16 lg:col-span-3 ${dispatchStamped ? 'animate-card-shake' : ''}`}>
+        <div className="wood-frame relative flex-1 rounded-2xl p-2.5">
+          {dispatchStamped && (
+            <div className="pointer-events-none absolute right-2 top-2 z-30">
+              <WaxSealStamp stampId="dispatch" size={116} />
+            </div>
+          )}
           <div className="parchment-board flex h-full flex-col items-center justify-between rounded-xl p-4 text-center">
             <div className="text-xs font-black tracking-widest text-[#6b4d2a]">
               WAX READINESS SEAL
@@ -665,7 +678,14 @@ export function PartyBuilder() {
 
         <button
           type="button"
-          onClick={dispatchExpedition}
+          onClick={() => {
+            if (dispatchStamped) return;
+            setDispatchStamped(true);
+            window.setTimeout(() => {
+              dispatchExpedition();
+              setDispatchStamped(false);
+            }, 220);
+          }}
           disabled={partyMembers.length === 0}
           className="brass-btn flex min-h-[56px] w-full items-center justify-center gap-2 rounded-2xl text-base font-black tracking-wider disabled:opacity-40"
         >

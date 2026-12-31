@@ -5,6 +5,7 @@ import { RACES } from '../data/races';
 import { COMBAT_TEMPERAMENTS, LOUNGE_HABITS, QUIRKS, STAT_META } from '../data/traits';
 import { WEAPONS, WEAPON_LIST } from '../data/weapons';
 import { useGameStore } from '../store/useGameStore';
+import { getClassIconUrl, getRaceIconUrl } from '../utils/assetUrls';
 import { CharacterAvatar } from './CharacterAvatar';
 
 /**
@@ -70,8 +71,19 @@ export function MercenaryChronicle() {
                     </span>
                   )}
                 </div>
-                <p className="text-xs font-bold text-stone-700">
-                  {race.name} {cls.name} · “{merc.epithet}”
+                <p className="flex items-center gap-1 text-xs font-bold text-stone-700">
+                  <img
+                    src={getRaceIconUrl(merc.raceId)}
+                    alt={race.name}
+                    className="h-4 w-4 object-contain"
+                  />
+                  {race.name}
+                  <img
+                    src={getClassIconUrl(merc.classId)}
+                    alt={cls.name}
+                    className="ml-0.5 h-4 w-4 object-contain"
+                  />
+                  {cls.name} · “{merc.epithet}”
                 </p>
                 <div className="flex flex-wrap gap-2 text-[11px] font-bold text-stone-700">
                   <span>참전 {merc.battles}회</span>

@@ -3,6 +3,7 @@ import { ArrowRight, Hammer, Lock, Sparkles, Sword, X } from 'lucide-react';
 import { WEAPONS } from '../data/weapons';
 import { useGameStore } from '../store/useGameStore';
 import { CharacterAvatar } from './CharacterAvatar';
+import { WaxSealStamp } from './WaxSealStamp';
 
 /**
  * VAULT & INHERIT / ENGRAVE 모달 (고도화):
@@ -15,6 +16,7 @@ export function HeirloomForgeModal() {
     heirloomVault[0] ?? 'heirloom_dawnbreaker'
   );
   const [selectedTargetId, setSelectedTargetId] = useState<string>(roster[0]?.id ?? '');
+  const [inheritStamp, setInheritStamp] = useState<'inherit' | 'reject' | null>(null);
 
   if (modal !== 'forge') return null;
 
@@ -188,15 +190,30 @@ export function HeirloomForgeModal() {
                   })}
                 </div>
 
-                <button
-                  type="button"
-                  disabled={!targetMerc}
-                  onClick={() => targetMerc && inheritHeirloom(selectedWeapon.id, targetMerc.id)}
-                  className="brass-btn flex min-h-[52px] w-full items-center justify-center gap-2 rounded-xl text-base font-black tracking-wider disabled:opacity-40"
-                >
-                  <Hammer className="h-5 w-5" />
-                  <span>INHERIT</span>
-                </button>
+                <div className="relative">
+                  {inheritStamp && (
+                    <div className="pointer-events-none absolute -top-16 right-2 z-20">
+                      <WaxSealStamp stampId={inheritStamp} size={104} />
+                    </div>
+                  )}
+                  <button
+                    type="button"
+                    disabled={!targetMerc}
+                    onClick={() => {
+                      if (!targetMerc) return;
+                      const refuses = targetMerc.personality.quirks.includes('heirloom_refusal');
+                      setInheritStamp(refuses ? 'reject' : 'inherit');
+                      window.setTimeout(() => {
+                        inheritHeirloom(selectedWeapon.id, targetMerc.id);
+                        setInheritStamp(null);
+                      }, 220);
+                    }}
+                    className="brass-btn flex min-h-[52px] w-full items-center justify-center gap-2 rounded-xl text-base font-black tracking-wider disabled:opacity-40"
+                  >
+                    <Hammer className="h-5 w-5" />
+                    <span>INHERIT</span>
+                  </button>
+                </div>
               </div>
             </div>
           ) : (

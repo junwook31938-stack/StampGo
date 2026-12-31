@@ -160,6 +160,42 @@
   background-size: 100% 100%, 7px 7px;
 }
 
+.screentone-overlay {
+  background-image: radial-gradient(rgba(17, 17, 17, 0.24) 1px, transparent 1px);
+  background-size: 5px 5px;
+}
+
+/* 결재용 스탬프 0.18s 축소 탄성 (scale 2.2 -> 1.0) */
+@keyframes stamp-slam-anim {
+  0% {
+    transform: scale(2.2) rotate(var(--stamp-rot, -6deg));
+    opacity: 0;
+  }
+  65% {
+    transform: scale(0.94) rotate(var(--stamp-rot, -6deg));
+    opacity: 1;
+  }
+  100% {
+    transform: scale(1) rotate(var(--stamp-rot, -6deg));
+    opacity: 1;
+  }
+}
+
+.stamp-slam {
+  animation: stamp-slam-anim 0.18s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@keyframes card-impact-shake {
+  0%, 100% { transform: translate(0, 0); }
+  25% { transform: translate(-2px, 1.5px); }
+  50% { transform: translate(2px, -1.5px); }
+  75% { transform: translate(-1.5px, 1px); }
+}
+
+.animate-card-shake {
+  animation: card-impact-shake 0.18s ease-out;
+}
+
 /* 스크롤바 커스텀 */
 ::-webkit-scrollbar {
   width: 8px;

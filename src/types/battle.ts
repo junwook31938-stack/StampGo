@@ -80,6 +80,8 @@ export interface BattleUnit {
   isRanged: boolean;
   canLeap: boolean;
   isFlying: boolean;
+  isBoss?: boolean;
+  enemySpriteId?: string;
   kills: number;
   targetId: string | null;
 }
@@ -150,6 +152,7 @@ export interface ChemiCutinEvent {
   relationType: Exclude<RelationType, 'nemesis'>;
   pairNames: [string, string];
   pairColors: [string, string];
+  pairMeta?: Array<{ id?: string; raceId: RaceId; classId: ClassId; name: string }>;
   skillName: string;
   quote: string;
   accentHex: string;
