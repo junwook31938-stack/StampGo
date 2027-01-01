@@ -2159,7 +2159,7 @@
         0,
         0
       ],
-      "opaqueRatio": 0.3315,
+      "opaqueRatio": 0.2563,
       "whiteFringeRatio": 0.0
     },
     "avatar/base_race/body_stocky": {
@@ -2174,7 +2174,7 @@
         0,
         1
       ],
-      "opaqueRatio": 0.3786,
+      "opaqueRatio": 0.2961,
       "whiteFringeRatio": 0.0
     },
     "avatar/base_race/body_slim": {
@@ -2189,7 +2189,7 @@
         0,
         2
       ],
-      "opaqueRatio": 0.3023,
+      "opaqueRatio": 0.2298,
       "whiteFringeRatio": 0.0
     },
     "avatar/base_race/outfit_basic_tunic": {
@@ -2204,7 +2204,7 @@
         0,
         3
       ],
-      "opaqueRatio": 0.4913,
+      "opaqueRatio": 0.5893,
       "whiteFringeRatio": 0.0
     },
     "avatar/base_race/race_horn_demon": {
@@ -2219,8 +2219,8 @@
         1,
         0
       ],
-      "opaqueRatio": 0.2086,
-      "whiteFringeRatio": 0.001
+      "opaqueRatio": 0.1566,
+      "whiteFringeRatio": 0.0
     },
     "avatar/base_race/race_ear_elf": {
       "file": "avatar/base_race/race_ear_elf.png",
@@ -2234,8 +2234,8 @@
         1,
         1
       ],
-      "opaqueRatio": 0.0847,
-      "whiteFringeRatio": 0.0017
+      "opaqueRatio": 0.055,
+      "whiteFringeRatio": 0.0
     },
     "avatar/base_race/race_ear_wolf": {
       "file": "avatar/base_race/race_ear_wolf.png",
@@ -2249,8 +2249,8 @@
         1,
         2
       ],
-      "opaqueRatio": 0.1616,
-      "whiteFringeRatio": 0.0025
+      "opaqueRatio": 0.1717,
+      "whiteFringeRatio": 0.0
     },
     "avatar/base_race/race_ear_fox": {
       "file": "avatar/base_race/race_ear_fox.png",
@@ -2264,7 +2264,7 @@
         1,
         3
       ],
-      "opaqueRatio": 0.1904,
+      "opaqueRatio": 0.231,
       "whiteFringeRatio": 0.0
     },
     "avatar/base_race/hair_dwarf_beard": {
@@ -2279,7 +2279,7 @@
         2,
         0
       ],
-      "opaqueRatio": 0.291,
+      "opaqueRatio": 0.2677,
       "whiteFringeRatio": 0.0
     },
     "avatar/base_race/hair_spiky_tint": {
@@ -2339,7 +2339,7 @@
         3,
         0
       ],
-      "opaqueRatio": 0.0852,
+      "opaqueRatio": 0.1888,
       "whiteFringeRatio": 0.0
     },
     "avatar/base_race/back_wolf_tail": {
@@ -3113,13 +3113,13 @@
         128,
         128
       ],
-      "mode": "soft_white_matte",
+      "mode": "flood_white_holes",
       "source": "무기 & 전설 유품 시트.png",
       "cell": [
         0,
         0
       ],
-      "opaqueRatio": 0.1543,
+      "opaqueRatio": 0.1635,
       "whiteFringeRatio": 0.0
     },
     "sprites/weapons/weapon_claymore": {
@@ -3128,13 +3128,13 @@
         128,
         128
       ],
-      "mode": "soft_white_matte",
+      "mode": "flood_white_holes",
       "source": "무기 & 전설 유품 시트.png",
       "cell": [
         0,
         1
       ],
-      "opaqueRatio": 0.1603,
+      "opaqueRatio": 0.1642,
       "whiteFringeRatio": 0.0
     },
     "sprites/weapons/weapon_twin_daggers": {
@@ -3143,13 +3143,13 @@
         128,
         128
       ],
-      "mode": "soft_white_matte",
+      "mode": "flood_white_holes",
       "source": "무기 & 전설 유품 시트.png",
       "cell": [
         0,
         2
       ],
-      "opaqueRatio": 0.1987,
+      "opaqueRatio": 0.202,
       "whiteFringeRatio": 0.0
     },
     "sprites/weapons/weapon_battle_axe": {
@@ -3158,13 +3158,13 @@
         128,
         128
       ],
-      "mode": "soft_white_matte",
+      "mode": "flood_white_holes",
       "source": "무기 & 전설 유품 시트.png",
       "cell": [
         0,
         3
       ],
-      "opaqueRatio": 0.2103,
+      "opaqueRatio": 0.2158,
       "whiteFringeRatio": 0.0
     },
     "sprites/weapons/weapon_paladin_hammer": {
@@ -3173,13 +3173,13 @@
         128,
         128
       ],
-      "mode": "soft_white_matte",
+      "mode": "flood_white_holes",
       "source": "무기 & 전설 유품 시트.png",
       "cell": [
         1,
         0
       ],
-      "opaqueRatio": 0.2296,
+      "opaqueRatio": 0.2314,
       "whiteFringeRatio": 0.0
     },
     "sprites/weapons/weapon_heater_shield": {
@@ -3188,13 +3188,13 @@
         128,
         128
       ],
-      "mode": "soft_white_matte",
+      "mode": "flood_white_holes",
       "source": "무기 & 전설 유품 시트.png",
       "cell": [
         1,
         1
       ],
-      "opaqueRatio": 0.4075,
+      "opaqueRatio": 0.4161,
       "whiteFringeRatio": 0.0
     },
     "sprites/weapons/weapon_hunting_bow": {
@@ -3203,13 +3203,13 @@
         128,
         128
       ],
-      "mode": "soft_white_matte",
+      "mode": "flood_white_holes",
       "source": "무기 & 전설 유품 시트.png",
       "cell": [
         1,
         2
       ],
-      "opaqueRatio": 0.194,
+      "opaqueRatio": 0.1016,
       "whiteFringeRatio": 0.0
     },
     "sprites/weapons/weapon_crossbow": {
@@ -3218,13 +3218,13 @@
         128,
         128
       ],
-      "mode": "soft_white_matte",
+      "mode": "flood_white_holes",
       "source": "무기 & 전설 유품 시트.png",
       "cell": [
         1,
         3
       ],
-      "opaqueRatio": 0.2809,
+      "opaqueRatio": 0.2192,
       "whiteFringeRatio": 0.0
     },
     "sprites/weapons/weapon_flame_staff": {
@@ -3233,13 +3233,13 @@
         128,
         128
       ],
-      "mode": "soft_white_matte",
+      "mode": "flood_white_holes",
       "source": "무기 & 전설 유품 시트.png",
       "cell": [
         2,
         0
       ],
-      "opaqueRatio": 0.1402,
+      "opaqueRatio": 0.1409,
       "whiteFringeRatio": 0.0
     },
     "sprites/weapons/weapon_frost_staff": {
@@ -3248,13 +3248,13 @@
         128,
         128
       ],
-      "mode": "soft_white_matte",
+      "mode": "flood_white_holes",
       "source": "무기 & 전설 유품 시트.png",
       "cell": [
         2,
         1
       ],
-      "opaqueRatio": 0.1236,
+      "opaqueRatio": 0.1279,
       "whiteFringeRatio": 0.0
     },
     "sprites/weapons/weapon_poison_dagger": {
@@ -3263,13 +3263,13 @@
         128,
         128
       ],
-      "mode": "soft_white_matte",
+      "mode": "flood_white_holes",
       "source": "무기 & 전설 유품 시트.png",
       "cell": [
         2,
         2
       ],
-      "opaqueRatio": 0.1486,
+      "opaqueRatio": 0.149,
       "whiteFringeRatio": 0.0
     },
     "sprites/weapons/weapon_lightning_wand": {
@@ -3278,13 +3278,13 @@
         128,
         128
       ],
-      "mode": "soft_white_matte",
+      "mode": "flood_white_holes",
       "source": "무기 & 전설 유품 시트.png",
       "cell": [
         2,
         3
       ],
-      "opaqueRatio": 0.1292,
+      "opaqueRatio": 0.1276,
       "whiteFringeRatio": 0.0
     },
     "sprites/weapons/weapon_sunblade": {
@@ -3293,13 +3293,13 @@
         128,
         128
       ],
-      "mode": "soft_white_matte",
+      "mode": "flood_white_holes",
       "source": "무기 & 전설 유품 시트.png",
       "cell": [
         3,
         0
       ],
-      "opaqueRatio": 0.207,
+      "opaqueRatio": 0.194,
       "whiteFringeRatio": 0.0
     },
     "sprites/weapons/weapon_cursed_greatsword": {
@@ -3308,13 +3308,13 @@
         128,
         128
       ],
-      "mode": "soft_white_matte",
+      "mode": "flood_white_holes",
       "source": "무기 & 전설 유품 시트.png",
       "cell": [
         3,
         1
       ],
-      "opaqueRatio": 0.1938,
+      "opaqueRatio": 0.1974,
       "whiteFringeRatio": 0.0
     },
     "sprites/weapons/weapon_dragonbone_bow": {
@@ -3323,13 +3323,13 @@
         128,
         128
       ],
-      "mode": "soft_white_matte",
+      "mode": "flood_white_holes",
       "source": "무기 & 전설 유품 시트.png",
       "cell": [
         3,
         2
       ],
-      "opaqueRatio": 0.2095,
+      "opaqueRatio": 0.1373,
       "whiteFringeRatio": 0.0
     },
     "sprites/weapons/weapon_celestial_staff": {
@@ -3338,13 +3338,13 @@
         128,
         128
       ],
-      "mode": "soft_white_matte",
+      "mode": "flood_white_holes",
       "source": "무기 & 전설 유품 시트.png",
       "cell": [
         3,
         3
       ],
-      "opaqueRatio": 0.1174,
+      "opaqueRatio": 0.1196,
       "whiteFringeRatio": 0.0
     },
     "ui/seals/seal_favored": {
@@ -4568,13 +4568,13 @@
         256,
         256
       ],
-      "mode": "global_white_holes",
+      "mode": "flood_white_center",
       "source": "내부 투명 모자투구 시트.png",
       "cell": [
         3,
         1
       ],
-      "opaqueRatio": 0.3085,
+      "opaqueRatio": 0.3161,
       "whiteFringeRatio": 0.0
     },
     "avatar/hats_front/hatf_pirate_bicorne": {

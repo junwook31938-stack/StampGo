@@ -1,4 +1,5 @@
 import type { ChemiCutinEvent } from '../types/battle';
+import { useGameStore } from '../store/useGameStore';
 import { getAvatarPartUrl } from '../utils/assetUrls';
 import { SdAvatar } from './SdAvatar';
 
@@ -19,6 +20,7 @@ const RELATION_LABEL: Record<ChemiCutinEvent['relationType'], string> = {
  *   traitProp / comicFx 레이어만 원색 포인트 컬러 유지!
  */
 export function ChemiCutin({ event }: ChemiCutinProps) {
+  const roster = useGameStore((s) => s.roster);
   if (!event) return null;
 
   const pairMeta = event.pairMeta ?? [
@@ -85,6 +87,7 @@ export function ChemiCutin({ event }: ChemiCutinProps) {
                       raceId={p.raceId}
                       classId={p.classId}
                       name={p.name}
+                      personality={roster.find((m) => m.id === p.id)?.personality}
                       size={136}
                       shape="none"
                       chemiMode

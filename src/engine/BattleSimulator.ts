@@ -220,6 +220,7 @@ export class BattleSimulator {
         raceId: merc.raceId,
         classId: merc.classId,
         combatTemperament: merc.personality.combatTemperament,
+        personality: merc.personality,
         weaponStyle: weapon.style,
         weaponSpriteKey: weapon.spriteKey,
         weaponColor: weapon.bladeColor,

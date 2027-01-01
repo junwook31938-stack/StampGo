@@ -8,12 +8,9 @@ import {
   TextStyle,
   Texture,
 } from 'pixi.js';
-import {
-  AVATAR_CANVAS_SIZE,
-  headIncludesRaceFeatures,
-  resolveSlotAnchor,
-} from '../data/avatarAnchors';
+import { AVATAR_CANVAS_SIZE } from '../data/avatarAnchors';
 import { GUILD_ROOM_META } from '../data/guildRooms';
+import { useAvatarStudioStore } from '../store/useAvatarStudioStore';
 import type { GuildRoomState, Mercenary, Relationship } from '../types/game';
 import {
   getAvatarPartUrl,
@@ -23,9 +20,14 @@ import {
   getWeaponSpriteUrl,
 } from '../utils/assetUrls';
 import { buildMercAppearance } from '../utils/avatarBuilder';
+import { layoutAvatar } from '../utils/avatarLayout';
+import { buildPixiAvatar, type PixiAvatar } from './pixiAvatar';
 
 export const ROOM_W = 640;
 export const ROOM_H = 360;
+/** 의무실 배경 그림의 침대 3개: 누운 환자의 발 위치 (방 좌표) */
+const CLINIC_BED_X = [180, 320, 436];
+const CLINIC_BED_Y = 218;
 export const STAIR_W = 220;
 export const FLOOR_ORDER = [3, 2, 1, -1] as const;
 
@@ -41,8 +43,7 @@ interface MercActor {
   mercId: string;
   root: Container;
   body: Container;
-  faceSpr?: Sprite;
-  fxSpr?: Sprite;
+  avatar: PixiAvatar;
   currentRoomId: string;
   targetRoomId: string;
   x: number;
@@ -58,10 +59,7 @@ interface MercActor {
 export interface GuildSceneCallbacks {
   onRoomClick: (roomId: string, clientX: number, clientY: number) => void;
   onMercClick?: (mercId: string) => void;
-}
-
-function hexToNumber(hex: string): number {
-  return parseInt(hex.replace('#', ''), 16) || 0xffffff;
+  onMercDropToRoom?: (mercId: string, roomId: string) => void;
 }
 
 /**
@@ -101,6 +99,11 @@ export class GuildSceneRenderer {
   private dragMoved = false;
   private lastCamX = 0;
   private lastCamY = 0;
+  private draggingActor: MercActor | null = null;
+  private draggingActorOrigX = 0;
+  private draggingActorOrigY = 0;
+  private draggingActorStartX = 0;
+  private draggingActorStartY = 0;
   private hoveredRoomId: string | null = null;
   private hoverHighlight: Graphics | null = null;
   private rafId = 0;
@@ -140,13 +143,41 @@ export class GuildSceneRenderer {
     });
   }
 
-  public getRoomIdAtClientPoint(clientX: number, clientY: number): string | null {
+  private clientToWorld(clientX: number, clientY: number): { wx: number; wy: number } | null {
     if (!this.app || !this.world) return null;
     const rect = this.app.canvas.getBoundingClientRect();
     const sx = clientX - rect.left;
     const sy = clientY - rect.top;
-    const wx = (sx - this.world.x) / this.zoom;
-    const wy = (sy - this.world.y) / this.zoom;
+    return {
+      wx: (sx - this.world.x) / this.zoom,
+      wy: (sy - this.world.y) / this.zoom,
+    };
+  }
+
+  public getActorAtClientPoint(clientX: number, clientY: number): MercActor | null {
+    const pt = this.clientToWorld(clientX, clientY);
+    if (!pt) return null;
+    const { wx, wy } = pt;
+    let best: MercActor | null = null;
+    for (const actor of this.actors.values()) {
+      if (
+        wx >= actor.x - 42 &&
+        wx <= actor.x + 42 &&
+        wy >= actor.y - 125 &&
+        wy <= actor.y + 15
+      ) {
+        if (!best || actor.y > best.y) {
+          best = actor;
+        }
+      }
+    }
+    return best;
+  }
+
+  public getRoomIdAtClientPoint(clientX: number, clientY: number): string | null {
+    const pt = this.clientToWorld(clientX, clientY);
+    if (!pt) return null;
+    const { wx, wy } = pt;
     for (const r of this.roomRects.values()) {
       if (wx >= r.x && wx <= r.x + r.w && wy >= r.y && wy <= r.y + r.h) {
         return r.roomId;
@@ -269,24 +300,7 @@ export class GuildSceneRenderer {
         injury: m.injury,
         facility: m.facility,
       });
-      [
-        rec.backId,
-        rec.bodyId,
-        rec.bootsId,
-        rec.outfitId,
-        rec.armsId,
-        rec.headId,
-        headIncludesRaceFeatures(rec.headId) ? undefined : rec.raceHeadId,
-        rec.hatId === 'hat_assassin_hood' || rec.hatId === 'hatf_assassin_hood' || rec.hatId === 'hatf_cleric_coif'
-          ? undefined
-          : rec.hairId,
-        rec.faceId,
-        rec.traitPropId,
-        rec.hatId,
-        rec.comicFxId,
-      ].forEach((id) => {
-        if (id) urls.add(getAvatarPartUrl(id));
-      });
+      for (const layer of layoutAvatar(rec)) urls.add(getAvatarPartUrl(layer.partId));
       if (m.weaponId) urls.add(getWeaponSpriteUrl('weapon_iron_sword'));
     }
 
@@ -340,7 +354,8 @@ export class GuildSceneRenderer {
   public updateState(
     rooms: GuildRoomState[],
     roster: Mercenary[],
-    relationships: Relationship[]
+    relationships: Relationship[],
+    rebuildActors = false
   ): void {
     this.rooms = rooms;
     this.roster = roster;
@@ -348,6 +363,12 @@ export class GuildSceneRenderer {
     if (!this.app) return;
     this.computeRoomRects();
     this.rebuildRoomsVisual();
+    if (rebuildActors) {
+      for (const actor of this.actors.values()) {
+        actor.root.destroy({ children: true });
+      }
+      this.actors.clear();
+    }
     this.syncActors();
   }
 
@@ -559,7 +580,7 @@ export class GuildSceneRenderer {
     );
   }
 
-  private buildActorContainer(m: Mercenary): { root: Container; body: Container; faceSpr?: Sprite; fxSpr?: Sprite } {
+  private buildActorContainer(m: Mercenary): { root: Container; body: Container; avatar: PixiAvatar } {
     const rec = buildMercAppearance({
       id: m.id,
       name: m.name,
@@ -572,52 +593,13 @@ export class GuildSceneRenderer {
     });
 
     const root = new Container();
-    const body = new Container();
-    body.sortableChildren = true;
-    const scale = 128 / AVATAR_CANVAS_SIZE;
-    body.scale.set(scale);
-
-    const addPart = (slot: Parameters<typeof resolveSlotAnchor>[0], pid?: string, tint?: number): Sprite | undefined => {
-      if (!pid) return undefined;
-      const tex = this.texCache.get(getAvatarPartUrl(pid));
-      if (!tex) return undefined;
-      const cfg = resolveSlotAnchor(slot, pid, rec.bodyId);
-      const norm = AVATAR_CANVAS_SIZE / Math.max(tex.width, tex.height);
-      const spr = new Sprite(tex);
-      spr.anchor.set(cfg.anchorX, cfg.anchorY);
-      spr.position.set(cfg.dx, cfg.dy);
-      spr.scale.set((cfg.scaleX ?? 1) * cfg.scale * norm, cfg.scale * norm);
-      spr.zIndex = cfg.zIndex;
-      if (tint !== undefined) spr.tint = tint;
-      body.addChild(spr);
-      return spr;
-    };
-
-    addPart('back', rec.backId);
-    const bSpr = addPart('body', rec.bodyId, hexToNumber(rec.skinTint));
-    if (bSpr && rec.headId) {
-      const mask = new Graphics();
-      mask.rect(-140, -96, 280, 140).fill(0xffffff);
-      body.addChild(mask);
-      bSpr.mask = mask;
-    }
-    const skin = hexToNumber(rec.skinTint);
-    addPart('boots', rec.bootsId, rec.bootsId === 'leg_base_bare' ? skin : undefined);
-    addPart('outfit', rec.outfitId);
-    addPart('arms', rec.armsId, rec.armsId?.startsWith('arm_base_') ? skin : undefined);
-    addPart('head', rec.headId);
-    if (!headIncludesRaceFeatures(rec.headId)) addPart('raceHead', rec.raceHeadId);
-    if (
-      rec.hatId !== 'hat_assassin_hood' &&
-      rec.hatId !== 'hatf_assassin_hood' &&
-      rec.hatId !== 'hatf_cleric_coif'
-    ) {
-      addPart('hair', rec.hairId);
-    }
-    const faceSpr = addPart('face', rec.faceId);
-    addPart('traitProp', rec.traitPropId);
-    addPart('hat', rec.hatId);
-    const fxSpr = addPart('comicFx', rec.comicFxId);
+    const avatar = buildPixiAvatar(
+      rec,
+      (partId) => this.texCache.get(getAvatarPartUrl(partId)),
+      useAvatarStudioStore.getState().globalAnchors
+    );
+    const body = avatar.container;
+    body.scale.set(128 / AVATAR_CANVAS_SIZE);
 
     const nameTag = new Text({
       text: m.name,
@@ -634,7 +616,7 @@ export class GuildSceneRenderer {
 
     root.addChild(body);
     root.addChild(nameTag);
-    return { root, body, faceSpr, fxSpr };
+    return { root, body, avatar };
   }
 
   private syncActors(): void {
@@ -673,8 +655,7 @@ export class GuildSceneRenderer {
         mercId: m.id,
         root: built.root,
         body: built.body,
-        faceSpr: built.faceSpr,
-        fxSpr: built.fxSpr,
+        avatar: built.avatar,
         currentRoomId: targetRoomId,
         targetRoomId,
         x: spawnX,
@@ -705,6 +686,7 @@ export class GuildSceneRenderer {
     const stairCenterX = ROOM_W + STAIR_W / 2;
 
     for (const actor of this.actors.values()) {
+      if (this.draggingActor && this.draggingActor.mercId === actor.mercId) continue;
       const merc = this.roster.find((m) => m.id === actor.mercId);
       const curRect = this.roomRects.get(actor.currentRoomId);
       const dstRect = this.roomRects.get(actor.targetRoomId);
@@ -743,9 +725,9 @@ export class GuildSceneRenderer {
       } else {
         // 시설별 자율 행동
         if (room.type === 'clinic') {
-          const bedX = curRect.x + 200 + actor.bedIdx * 120;
+          const bedX = curRect.x + CLINIC_BED_X[actor.bedIdx % CLINIC_BED_X.length];
           actor.x += (bedX - actor.x) * Math.min(1, dt * 4);
-          actor.y = curRect.y + ROOM_H - 64;
+          actor.y = curRect.y + CLINIC_BED_Y;
           actor.body.rotation = Math.PI * 0.45;
         } else if (room.type === 'training') {
           actor.body.rotation = 0;
@@ -783,8 +765,19 @@ export class GuildSceneRenderer {
         }
       }
 
+      const moving = actor.phase !== 'idle' || Math.abs(actor.walkTargetX - actor.x) > 6;
+      this.poseArms(actor.avatar, room.type === 'clinic' ? 'rest' : room.type === 'training' ? 'punch' : moving ? 'walk' : 'rest', t);
       actor.root.position.set(actor.x, actor.y);
       actor.root.zIndex = actor.y;
+    }
+  }
+
+  private poseArms(avatar: PixiAvatar, pose: 'rest' | 'walk' | 'punch', t: number): void {
+    const swing = pose === 'walk' ? Math.sin(t * 9) * 0.4 : 0;
+    if (avatar.near) avatar.near.joint.rotation = avatar.near.restRotation + swing;
+    if (avatar.far) {
+      avatar.far.joint.rotation =
+        pose === 'punch' ? -1.15 + Math.sin(t * 12) * 0.35 : avatar.far.restRotation + swing;
     }
   }
 
@@ -807,6 +800,20 @@ export class GuildSceneRenderer {
   };
 
   private onPointerDown = (e: PointerEvent): void => {
+    const actor = this.getActorAtClientPoint(e.clientX, e.clientY);
+    if (actor) {
+      this.draggingActor = actor;
+      this.draggingActorOrigX = actor.x;
+      this.draggingActorOrigY = actor.y;
+      this.draggingActorStartX = e.clientX;
+      this.draggingActorStartY = e.clientY;
+      actor.root.scale.set(1.16);
+      actor.root.alpha = 0.92;
+      actor.root.zIndex = 99999;
+      if (this.app) this.app.canvas.style.cursor = 'grabbing';
+      return;
+    }
+
     this.isDragging = true;
     this.dragMoved = false;
     this.dragStartX = e.clientX;
@@ -817,7 +824,24 @@ export class GuildSceneRenderer {
   };
 
   private onPointerMove = (e: PointerEvent): void => {
-    if (!this.isDragging) return;
+    if (this.draggingActor) {
+      const pt = this.clientToWorld(e.clientX, e.clientY);
+      if (pt) {
+        this.draggingActor.root.position.set(pt.wx, pt.wy + 35);
+      }
+      const roomId = this.getRoomIdAtClientPoint(e.clientX, e.clientY);
+      this.setHighlightRoom(roomId);
+      return;
+    }
+
+    if (!this.isDragging) {
+      if (this.app) {
+        const hoverActor = this.getActorAtClientPoint(e.clientX, e.clientY);
+        this.app.canvas.style.cursor = hoverActor ? 'pointer' : 'grab';
+      }
+      return;
+    }
+
     const dx = e.clientX - this.dragStartX;
     const dy = e.clientY - this.dragStartY;
     if (Math.hypot(dx, dy) > 6) this.dragMoved = true;
@@ -827,6 +851,33 @@ export class GuildSceneRenderer {
   };
 
   private onPointerUp = (e: PointerEvent): void => {
+    if (this.draggingActor) {
+      const actor = this.draggingActor;
+      this.draggingActor = null;
+      actor.root.scale.set(1);
+      actor.root.alpha = 1;
+      actor.root.zIndex = actor.y;
+      this.setHighlightRoom(null);
+      if (this.app) this.app.canvas.style.cursor = 'grab';
+
+      const dist = Math.hypot(
+        e.clientX - this.draggingActorStartX,
+        e.clientY - this.draggingActorStartY
+      );
+      const roomId = this.getRoomIdAtClientPoint(e.clientX, e.clientY);
+
+      if (dist > 8 && roomId) {
+        actor.root.position.set(this.draggingActorOrigX, this.draggingActorOrigY);
+        this.callbacks.onMercDropToRoom?.(actor.mercId, roomId);
+      } else if (dist <= 8) {
+        actor.root.position.set(this.draggingActorOrigX, this.draggingActorOrigY);
+        this.callbacks.onMercClick?.(actor.mercId);
+      } else {
+        actor.root.position.set(this.draggingActorOrigX, this.draggingActorOrigY);
+      }
+      return;
+    }
+
     if (!this.isDragging) return;
     this.isDragging = false;
     if (this.app) this.app.canvas.style.cursor = 'grab';

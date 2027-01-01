@@ -2,6 +2,7 @@ import type {
   ClassId,
   CombatBreakdownEntry,
   CombatTemperament,
+  MercenaryPersonality,
   PartyTactic,
   RaceId,
   RelationType,
@@ -22,6 +23,8 @@ export interface BattleUnit {
   raceId?: RaceId;
   classId: ClassId;
   combatTemperament?: CombatTemperament;
+  /** 아군 외형 레시피용 전체 성격 */
+  personality?: MercenaryPersonality;
   weaponStyle: WeaponStyle;
   weaponSpriteKey?: string;
   weaponColor: number;

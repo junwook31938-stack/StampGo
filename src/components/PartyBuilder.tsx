@@ -111,6 +111,7 @@ export function PartyBuilder() {
   const [hoveredRelationId, setHoveredRelationId] = useState<string | null>(null);
   const [editingWeaponMercId, setEditingWeaponMercId] = useState<string | null>(null);
   const [dispatchStamped, setDispatchStamped] = useState(false);
+  const [benchSort, setBenchSort] = useState<'default' | 'level' | 'fatigue'>('default');
 
   const contract = contracts.find((c) => c.id === selectedContractId) ?? contracts[0];
   const terrain = TERRAINS[contract.terrainId];
@@ -127,10 +128,16 @@ export function PartyBuilder() {
   );
 
   // 대기 로스터에서는 현재 파티에 선택된 용병을 제외하여 중복 없이 깔끔하게 표시
-  const standbyBench = useMemo(
-    () => roster.filter((m) => !partyIds.includes(m.id)),
-    [roster, partyIds]
-  );
+  const standbyBench = useMemo(() => {
+    const filtered = roster.filter((m) => !partyIds.includes(m.id));
+    if (benchSort === 'level') {
+      return [...filtered].sort((a, b) => b.level - a.level);
+    }
+    if (benchSort === 'fatigue') {
+      return [...filtered].sort((a, b) => a.fatigue - b.fatigue);
+    }
+    return filtered;
+  }, [roster, partyIds, benchSort]);
 
   // 파티 편성이나 선택 의뢰가 변경될 때 호버 잔상 방지
   useEffect(() => {
@@ -212,7 +219,7 @@ export function PartyBuilder() {
   const actualTravelTurns = Math.max(1, contract.travelTurns - staffBuffs.travelTurnReduction);
 
   return (
-    <div className="mx-auto grid max-w-7xl grid-cols-1 gap-4 lg:grid-cols-12">
+    <div className="mx-auto grid max-w-[1520px] grid-cols-1 gap-4 lg:grid-cols-12">
       {/* 좌측 3컬럼: 세로 1열 의뢰 목록 리스트 */}
       <aside className="wood-frame flex flex-col gap-2.5 rounded-2xl p-3 lg:col-span-3">
         <div className="flex items-center justify-between px-1">
@@ -459,9 +466,7 @@ export function PartyBuilder() {
                     title="클릭하여 출격 파티에서 제외"
                   >
                     <CharacterAvatar
-                      raceId={merc.raceId}
-                      classId={merc.classId}
-                      name={merc.name}
+                      merc={merc}
                       size="md"
                     />
                     <div className="mt-1 text-xs font-black text-[#23150b]">
@@ -512,8 +517,32 @@ export function PartyBuilder() {
 
           {/* 하단: 미편성 대기 로스터 (파티에 선택된 용병은 목록에서 제외!) */}
           <div className="border-t-2 border-[#b79867] pt-3">
-            <div className="mb-2 flex items-center justify-between text-[11px] font-black text-[#4d351d]">
-              <span>대기 로스터 (클릭하여 출격 파티에 편성)</span>
+            <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-[11px] font-black text-[#4d351d]">
+              <div className="flex flex-wrap items-center gap-2">
+                <span>대기 로스터 (클릭하여 출격 파티에 편성)</span>
+                <div className="flex items-center gap-1 rounded-lg border border-[#a98a5b] bg-[#e9d8b4] p-0.5 text-[10px]">
+                  {(
+                    [
+                      { id: 'default', label: '기본' },
+                      { id: 'level', label: '레벨↓' },
+                      { id: 'fatigue', label: '피로↑' },
+                    ] as const
+                  ).map((opt) => (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => setBenchSort(opt.id)}
+                      className={`rounded px-1.5 py-0.5 font-black transition ${
+                        benchSort === opt.id
+                          ? 'bg-[#2a1c12] text-amber-200'
+                          : 'text-[#4d351d] hover:bg-[#dec79b]'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
               <span>
                 편성 {partyMembers.length}/6 · 미편성 {standbyBench.filter((m) => !m.expeditionId).length}명
               </span>
@@ -567,9 +596,7 @@ export function PartyBuilder() {
                         </span>
                       )}
                       <CharacterAvatar
-                        raceId={m.raceId}
-                        classId={m.classId}
-                        name={m.name}
+                        merc={m}
                         size="xs"
                       />
                       <span className="mt-1 text-[10px] font-black text-[#23150b]">{m.name}</span>
@@ -593,40 +620,40 @@ export function PartyBuilder() {
       </section>
 
       {/* 우측 3컬럼: 대형 밀랍 봉인 인장 + 천칭 바 + 미니 인장 3종 + DISPATCH */}
-      <aside className={`flex flex-col gap-3 pb-16 lg:col-span-3 ${dispatchStamped ? 'animate-card-shake' : ''}`}>
-        <div className="wood-frame relative flex-1 rounded-2xl p-2.5">
+      <aside className={`flex flex-col gap-2 pb-4 lg:col-span-3 ${dispatchStamped ? 'animate-card-shake' : ''}`}>
+        <div className="wood-frame relative rounded-2xl p-2">
           {dispatchStamped && (
             <div className="pointer-events-none absolute right-2 top-2 z-30">
               <WaxSealStamp stampId="dispatch" size={116} />
             </div>
           )}
-          <div className="parchment-board flex h-full flex-col items-center justify-between rounded-xl p-4 text-center">
-            <div className="text-xs font-black tracking-widest text-[#6b4d2a]">
+          <div className="parchment-board flex flex-col items-center gap-2 rounded-xl p-3 text-center">
+            <div className="text-[10px] font-black tracking-widest text-[#6b4d2a]">
               WAX READINESS SEAL
             </div>
 
-            <div className="my-2 flex flex-col items-center">
-              <div className="relative flex h-36 w-36 items-center justify-center">
+            <div className="flex flex-col items-center">
+              <div className="relative flex h-24 w-24 items-center justify-center xl:h-32 xl:w-32">
                 <img
                   src={getSealUrl(readiness.seal)}
                   alt={readiness.sealTitle}
                   className="h-full w-full object-contain drop-shadow-[0_10px_18px_rgba(0,0,0,0.45)]"
                 />
-                <span className="absolute -bottom-1 rounded-full border-2 border-[#160d07] bg-[#24160d] px-2.5 py-0.5 font-mono text-sm font-black text-amber-200 shadow">
+                <span className="absolute -bottom-1 rounded-full border-2 border-[#160d07] bg-[#24160d] px-2 py-0.5 font-mono text-xs font-black text-amber-200 shadow">
                   {readiness.winRateEstimate !== null ? `${readiness.winRateEstimate}%` : '???'}
                 </span>
               </div>
 
-              <h3 className={`mt-2.5 text-base font-black ${sealInfo.text}`}>{readiness.sealTitle}</h3>
-              <p className="text-[11px] font-bold text-stone-700">{readiness.sealSubtitle}</p>
+              <h3 className={`mt-1.5 text-sm font-black ${sealInfo.text}`}>{readiness.sealTitle}</h3>
+              <p className="text-[10px] font-bold text-stone-700">{readiness.sealSubtitle}</p>
               {readiness.blindHint && (
-                <p className="mt-1 rounded-lg bg-purple-950/15 px-2 py-1 text-[10px] font-bold text-purple-900">
+                <p className="mt-1 rounded-lg bg-purple-950/15 px-2 py-0.5 text-[10px] font-bold text-purple-900">
                   {readiness.blindHint}
                 </p>
               )}
 
               {/* 나머지 3종 미니 판정 인장 */}
-              <div className="mt-2 flex items-center gap-2 opacity-80">
+              <div className="mt-1.5 flex items-center gap-1.5 opacity-80">
                 {(['favored', 'contested', 'perilous', 'blind'] as ReadinessSealKind[])
                   .filter((k) => k !== readiness.seal)
                   .map((k) => (
@@ -635,19 +662,19 @@ export function PartyBuilder() {
                       src={getSealUrl(k)}
                       alt={k}
                       title={k}
-                      className="h-8 w-8 object-contain opacity-65 grayscale-[30%]"
+                      className="h-6 w-6 object-contain opacity-65 grayscale-[30%]"
                     />
                   ))}
               </div>
             </div>
 
-            <div className="w-full space-y-1">
+            <div className="w-full space-y-0.5">
               <div className="flex justify-between text-[10px] font-black text-stone-600">
                 <span>위험</span>
                 <span>천칭</span>
                 <span>우세</span>
               </div>
-              <div className="relative h-3 w-full overflow-hidden rounded-full border-2 border-[#160d07] bg-stone-800">
+              <div className="relative h-2.5 w-full overflow-hidden rounded-full border-2 border-[#160d07] bg-stone-800">
                 <div className="absolute inset-y-0 left-1/2 w-0.5 bg-white/50" />
                 <div
                   className={`h-full transition-all duration-300 ${
@@ -664,20 +691,20 @@ export function PartyBuilder() {
               </div>
             </div>
 
-            <div className="mt-2 grid w-full grid-cols-3 gap-1.5 text-[10px] font-black">
-              <div className="rounded-lg border-2 border-[#160d07] bg-[#e2cda2] py-1.5">
+            <div className="grid w-full grid-cols-3 gap-1 text-[10px] font-black">
+              <div className="rounded-lg border-2 border-[#160d07] bg-[#e2cda2] py-1">
                 <div className="text-stone-600">지형</div>
                 <div className={readiness.terrainModifierPct >= 0 ? 'text-emerald-800' : 'text-rose-700'}>
                   {readiness.terrainModifierPct >= 0 ? `+${readiness.terrainModifierPct}%` : `${readiness.terrainModifierPct}%`}
                 </div>
               </div>
-              <div className="rounded-lg border-2 border-[#160d07] bg-[#e2cda2] py-1.5">
+              <div className="rounded-lg border-2 border-[#160d07] bg-[#e2cda2] py-1">
                 <div className="text-stone-600">결속</div>
                 <div className={readiness.chemiModifierPct >= 0 ? 'text-emerald-800' : 'text-rose-700'}>
                   {readiness.chemiModifierPct >= 0 ? `+${readiness.chemiModifierPct}%` : `${readiness.chemiModifierPct}%`}
                 </div>
               </div>
-              <div className="rounded-lg border-2 border-[#160d07] bg-[#e2cda2] py-1.5">
+              <div className="rounded-lg border-2 border-[#160d07] bg-[#e2cda2] py-1">
                 <div className="text-stone-600">상태</div>
                 <div className={readiness.fatiguePenaltyPct <= 10 ? 'text-emerald-800' : 'text-rose-700'}>
                   -{readiness.fatiguePenaltyPct}%
@@ -686,7 +713,7 @@ export function PartyBuilder() {
             </div>
 
             {/* 파티 전술 타겟팅 3종 고정 */}
-            <div className="mt-2 grid w-full grid-cols-3 gap-1 text-[10px] font-black">
+            <div className="grid w-full grid-cols-3 gap-1 text-[10px] font-black">
               {(
                 [
                   { id: 'focus_backline', label: '후열 암살', tip: '궁수/마법사 후열 적을 처치할 때까지 우선 추격' },
@@ -710,7 +737,7 @@ export function PartyBuilder() {
               ))}
             </div>
 
-            <div className="mt-2 flex items-center gap-1.5 text-[11px] font-bold text-stone-700">
+            <div className="flex items-center gap-1.5 text-[11px] font-bold text-stone-700">
               <Swords className="h-3.5 w-3.5 text-amber-800" />
               <span>
                 파티 {readiness.partyPower} vs 적 {readiness.enemyPower ?? '???'}
@@ -730,7 +757,7 @@ export function PartyBuilder() {
             }, 220);
           }}
           disabled={partyMembers.length === 0}
-          className="brass-btn flex min-h-[56px] w-full items-center justify-center gap-2 rounded-2xl text-base font-black tracking-wider disabled:opacity-40"
+          className="brass-btn flex min-h-[48px] w-full items-center justify-center gap-2 rounded-2xl text-base font-black tracking-wider disabled:opacity-40"
         >
           <Send className="h-5 w-5" />
           <span>DISPATCH ({actualTravelTurns}T)</span>

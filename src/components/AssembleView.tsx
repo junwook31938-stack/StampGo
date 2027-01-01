@@ -107,7 +107,7 @@ export function AssembleView({ onBack }: AssembleViewProps) {
                     const m = f.members[i];
                     return m ? (
                       <div key={m.id} className="flex flex-col items-center">
-                        <CharacterAvatar raceId={m.raceId} classId={m.classId} name={m.name} size="sm" />
+                        <CharacterAvatar merc={m} size="sm" />
                         <span className="mt-1 text-[10px] font-black">{m.name}</span>
                       </div>
                     ) : (
@@ -130,7 +130,7 @@ export function AssembleView({ onBack }: AssembleViewProps) {
       <footer className="wood-frame flex flex-wrap items-center justify-between gap-3 px-5 py-3">
         <div className="parchment-card flex items-center gap-2 rounded-xl px-3 py-1.5">
           {roster.slice(0, 6).map((m) => (
-            <CharacterAvatar key={m.id} raceId={m.raceId} classId={m.classId} name={m.name} size="xs" />
+            <CharacterAvatar merc={m} key={m.id} size="xs" />
           ))}
         </div>
 

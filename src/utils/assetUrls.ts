@@ -12,6 +12,7 @@ export const AVATAR_BASE_RACE_IDS = new Set([
   'race_horn_demon', 'race_ear_elf', 'race_ear_wolf', 'race_ear_fox',
   'hair_dwarf_beard', 'hair_spiky_tint', 'hair_topknot_bone', 'hair_punk_mohawk',
   'back_demon_tail', 'back_wolf_tail', 'back_fox_tail', 'back_angel_wings',
+  'back_wolf_tail_dark', 'back_demon_tail_violet',
 ]);
 
 export const AVATAR_OUTFIT_HAT_IDS = new Set([
@@ -22,9 +23,11 @@ export const AVATAR_OUTFIT_HAT_IDS = new Set([
 ]);
 
 export function getAvatarPartUrl(partId: string): string {
-  if (partId.startsWith('head_')) return joinAsset(`avatar/heads/${partId}.png`);
+  if (partId.startsWith('head_') || partId.startsWith('unit_')) return joinAsset(`avatar/heads/${partId}.png`);
+  if (partId.startsWith('set_')) return joinAsset(`avatar/bodies/${partId}.png`);
   if (partId.startsWith('face_default_')) return joinAsset(`avatar/faces_default/${partId}.png`);
   if (partId.startsWith('face_')) return joinAsset(`avatar/faces/${partId}.png`);
+  if (partId.startsWith('muzzle_')) return joinAsset(`avatar/muzzles/${partId}.png`);
   if (partId.startsWith('fx2_')) return joinAsset(`avatar/comics_2/${partId}.png`);
   if (partId.startsWith('prop_') || partId.startsWith('fx_')) {
     return joinAsset(`avatar/comics/${partId}.png`);
@@ -34,7 +37,7 @@ export function getAvatarPartUrl(partId: string): string {
   }
   if (partId.startsWith('hatf_')) return joinAsset(`avatar/hats_front/${partId}.png`);
   if (AVATAR_BASE_RACE_IDS.has(partId)) return joinAsset(`avatar/base_race/${partId}.png`);
-  if (AVATAR_OUTFIT_HAT_IDS.has(partId)) return joinAsset(`avatar/outfit_hat/${partId}.png`);
+  if (AVATAR_OUTFIT_HAT_IDS.has(partId.replace(/_skin$/, ''))) return joinAsset(`avatar/outfit_hat/${partId}.png`);
   return joinAsset(`avatar/base_race/${partId}.png`);
 }
 

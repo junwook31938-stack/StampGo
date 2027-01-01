@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { ArrowRight, Hammer, Lock, Sparkles, Sword, X } from 'lucide-react';
 import { WEAPONS } from '../data/weapons';
 import { useGameStore } from '../store/useGameStore';
@@ -18,16 +18,36 @@ export function HeirloomForgeModal() {
   const [selectedTargetId, setSelectedTargetId] = useState<string>(roster[0]?.id ?? '');
   const [inheritStamp, setInheritStamp] = useState<'inherit' | 'reject' | null>(null);
 
+  useEffect(() => {
+    if (modal !== 'forge') return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setModal('none');
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [modal, setModal]);
+
   if (modal !== 'forge') return null;
 
   const idleMercs = roster.filter((m) => !m.expeditionId);
   const selectedWeapon = WEAPONS[selectedWeaponId] ?? WEAPONS[heirloomVault[0]];
   const currentOwner = roster.find((m) => m.weaponId === selectedWeapon.id);
   const targetMerc = idleMercs.find((m) => m.id === selectedTargetId) ?? idleMercs[0];
+  const targetCurWeapon = targetMerc ? WEAPONS[targetMerc.weaponId] : undefined;
+  const atkDelta = targetCurWeapon ? selectedWeapon.atkBonus - targetCurWeapon.atkBonus : selectedWeapon.atkBonus;
+  const critDelta = targetCurWeapon
+    ? Math.round((selectedWeapon.critBonus - targetCurWeapon.critBonus) * 100)
+    : Math.round(selectedWeapon.critBonus * 100);
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4">
-      <div className="wood-frame relative flex max-h-[90dvh] w-full max-w-4xl flex-col rounded-2xl p-3 pt-4">
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4"
+      onClick={() => setModal('none')}
+    >
+      <div
+        className="wood-frame relative flex max-h-[90dvh] w-full max-w-4xl flex-col rounded-2xl p-3 pt-4"
+        onClick={(e) => e.stopPropagation()}
+      >
         <button
           type="button"
           onClick={() => setModal('none')}
@@ -128,9 +148,7 @@ export function HeirloomForgeModal() {
                   <ArrowRight className="h-4 w-4 text-[#5a3b18]" />
                   {currentOwner ? (
                     <CharacterAvatar
-                      raceId={currentOwner.raceId}
-                      classId={currentOwner.classId}
-                      name={currentOwner.name}
+                      merc={currentOwner}
                       size="sm"
                       shape="circle"
                     />
@@ -167,9 +185,7 @@ export function HeirloomForgeModal() {
                         }`}
                       >
                         <CharacterAvatar
-                          raceId={m.raceId}
-                          classId={m.classId}
-                          name={m.name}
+                          merc={m}
                           size="sm"
                         />
                         <div className="min-w-0 flex-1">
@@ -190,7 +206,19 @@ export function HeirloomForgeModal() {
                   })}
                 </div>
 
-                <div className="relative">
+                <div className="relative space-y-2">
+                  {targetMerc && (
+                    <div className="flex items-center justify-center gap-2 rounded-lg border border-[#a98a5b] bg-[#f7ecd5] px-2.5 py-1.5 text-[11px] font-black">
+                      <span className="text-stone-600">장착 변화:</span>
+                      <span className={atkDelta >= 0 ? 'text-emerald-700' : 'text-rose-700'}>
+                        ATK {atkDelta >= 0 ? `+${atkDelta}` : atkDelta}
+                      </span>
+                      <span className="text-stone-400">·</span>
+                      <span className={critDelta >= 0 ? 'text-emerald-700' : 'text-rose-700'}>
+                        치명타 {critDelta >= 0 ? `+${critDelta}%` : `${critDelta}%`}
+                      </span>
+                    </div>
+                  )}
                   {inheritStamp && (
                     <div className="pointer-events-none absolute -top-16 right-2 z-20">
                       <WaxSealStamp stampId={inheritStamp} size={104} />

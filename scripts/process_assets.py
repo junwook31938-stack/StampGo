@@ -8,11 +8,14 @@
 
 from __future__ import annotations
 
+import io
 import json
 import math
 import shutil
 import sys
+import time
 from collections import deque
+from concurrent.futures import ProcessPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
@@ -95,6 +98,7 @@ class SheetSpec:
     cell_modes: Optional[Dict[str, str]] = None  # 특정 셀 모드 오버라이드
     margin_ratio: float = 0.015  # 1.5% 안쪽 안전 마진
     padding_ratio: float = 0.07  # 7% 여백 유지
+    row_bounds: Optional[List[float]] = None  # 균등 행이 아닌 시트의 행 경계(0~1, rows+1개)
 
 
 SHEET_SPECS: List[SheetSpec] = [
@@ -239,6 +243,8 @@ SHEET_SPECS: List[SheetSpec] = [
         cell_modes={
             "hair_dwarf_beard": "global_white_holes",
         },
+        # 실측 행 여백 기준 경계: 균등 4분할하면 body 다리가 잘려 아래 귀/뿔 셀로 섞여 들어간다
+        row_bounds=[0.0, 644 / 2048, 1030 / 2048, 1597 / 2048, 1.0],
         names=[
             "body_standard", "body_stocky", "body_slim", "outfit_basic_tunic",
             "race_horn_demon", "race_ear_elf", "race_ear_wolf", "race_ear_fox",
@@ -295,7 +301,7 @@ SHEET_SPECS: List[SheetSpec] = [
         cols=4,
         rows=4,
         size=128,
-        mode="soft_white_matte",
+        mode="flood_white_holes",
         names=[
             "weapon_iron_sword", "weapon_claymore", "weapon_twin_daggers", "weapon_battle_axe",
             "weapon_paladin_hammer", "weapon_heater_shield", "weapon_hunting_bow", "weapon_crossbow",
@@ -384,7 +390,7 @@ SHEET_SPECS: List[SheetSpec] = [
         mode="flood_white",
         cell_modes={
             "hatf_assassin_hood": "global_white_holes",
-            "hatf_cleric_coif": "global_white_holes",
+            "hatf_cleric_coif": "flood_white_center",
         },
         names=[
             "hatf_knight_open", "hatf_paladin_circlet", "hatf_dwarf_horned", "hatf_barbarian_band",
@@ -394,6 +400,20 @@ SHEET_SPECS: List[SheetSpec] = [
         ],
     ),
 ]
+
+
+def save_png(img: Image.Image, path: Path) -> None:
+    """개발 서버나 백신이 파일을 잠시 잡고 있으면 풀릴 때까지 다시 시도한다 (최대 약 5초)."""
+    buf = io.BytesIO()
+    img.save(buf, "PNG")
+    for attempt in range(25):
+        try:
+            Path(path).write_bytes(buf.getvalue())
+            return
+        except OSError:
+            if attempt == 24:
+                raise
+            time.sleep(0.2)
 
 
 def _dist_to_white(rgb: np.ndarray) -> np.ndarray:
@@ -481,6 +501,53 @@ def apply_flood_white(img: Image.Image, threshold: float = 28.0) -> Image.Image:
     bg = _bfs_mask_from_seeds(white_cond, _border_seeds(h, w))
     arr[bg, 3] = 0
     arr = _defringe_white_1px(arr)
+    return Image.fromarray(arr, mode="RGBA")
+
+
+def apply_flood_white_center(img: Image.Image, threshold: float = 28.0) -> Image.Image:
+    """외곽 + 셀 중앙(얼굴 구멍)의 흰 배경만 제거. 흰 천으로 된 모자의 천 부분은 보존."""
+    arr = np.array(img.convert("RGBA"), dtype=np.uint8)
+    h, w, _ = arr.shape
+    white = _dist_to_white(arr[:, :, :3]) <= threshold
+    seeds = _border_seeds(h, w) + [(h // 2 + dy, w // 2) for dy in range(-h // 10, h // 10, 4)]
+    arr[_bfs_mask_from_seeds(white, seeds), 3] = 0
+    return Image.fromarray(_defringe_white_1px(arr), mode="RGBA")
+
+
+def apply_flood_white_holes(img: Image.Image, threshold: float = 28.0, min_hole_ratio: float = 0.0006) -> Image.Image:
+    """무기용: 외곽 배경과 함께 활시위 안쪽·고리처럼 닫힌 순백 배경도 제거.
+    잉크선으로 닫힌 칼날은 불투명하게 보존하고, 선 없이 번지는 발광만 반투명으로 풀어 준다."""
+    arr = np.array(img.convert("RGBA"), dtype=np.uint8)
+    h, w, _ = arr.shape
+    rgb = arr[:, :, :3].astype(np.float32)
+    dist = _dist_to_white(rgb)
+    bg = _bfs_mask_from_seeds(dist <= threshold, _border_seeds(h, w))
+    left = (dist <= threshold) & ~bg
+    for y, x in zip(*np.where((dist <= 6.0) & ~bg)):
+        if not left[y, x]:
+            continue
+        hole = _bfs_mask_from_seeds(left, [(int(y), int(x))])
+        left &= ~hole
+        # 칼날 하이라이트는 농담이 있고, 배경 구멍은 대부분 순백이다
+        if hole.sum() >= min_hole_ratio * h * w and np.mean(dist[hole] <= 6.0) > 0.5:
+            bg |= hole
+
+    # 배경에서 잉크선을 넘지 않고 이어지는 밝은 발광 -> 흰색 기준 color-to-alpha
+    glow_max = 150.0
+    touch = np.zeros((h, w), dtype=bool)
+    touch[1:, :] |= bg[:-1, :]
+    touch[:-1, :] |= bg[1:, :]
+    touch[:, 1:] |= bg[:, :-1]
+    touch[:, :-1] |= bg[:, 1:]
+    light = (dist < glow_max) & ~bg
+    glow = _bfs_mask_from_seeds(light, list(zip(*(a.tolist() for a in np.where(touch & light)))))
+    near_bg = np.array(Image.fromarray((bg * 255).astype(np.uint8)).filter(ImageFilter.MaxFilter(13))) > 0
+    glow &= near_bg
+    a = np.clip(dist / glow_max, 0.05, 1.0)
+    unpremul = np.clip((rgb - (1.0 - a[:, :, None]) * 255.0) / a[:, :, None], 0, 255)
+    arr[glow, :3] = unpremul[glow].astype(np.uint8)
+    arr[glow, 3] = (a[glow] * 255.0).astype(np.uint8)
+    arr[bg, 3] = 0
     return Image.fromarray(arr, mode="RGBA")
 
 
@@ -591,6 +658,10 @@ def apply_black_decal(img: Image.Image, low: float = 14.0, high: float = 28.0) -
 def apply_mode(img: Image.Image, mode: str) -> Image.Image:
     if mode == "flood_white":
         return apply_flood_white(img)
+    if mode == "flood_white_center":
+        return apply_flood_white_center(img)
+    if mode == "flood_white_holes":
+        return apply_flood_white_holes(img)
     if mode == "global_white_holes":
         return apply_global_white_holes(img)
     if mode == "soft_white_matte":
@@ -668,7 +739,7 @@ def clean_tile_512(src_path: Path, dst_path: Path) -> dict:
 
     out = Image.fromarray(arr, mode="RGBA").resize((512, 512), Image.Resampling.LANCZOS)
     dst_path.parent.mkdir(parents=True, exist_ok=True)
-    out.save(dst_path, "PNG")
+    save_png(out, dst_path)
     return {
         "file": str(dst_path.relative_to(OUT_ROOT)).replace("\\", "/"),
         "size": [512, 512],
@@ -705,14 +776,32 @@ def _clean_corner_watermark(arr: np.ndarray, pw_ratio: float = 0.09, ph_ratio: f
     return arr
 
 
+def _unblend_sparkle(arr: np.ndarray, cx: float = 0.9165, cy: float = 0.8517, r: float = 0.0358, alpha: float = 0.5) -> np.ndarray:
+    """균일한 반투명 흰색으로 얹힌 네 꼭짓점 표식을 역합성해 원래 그림을 되살린다 (좌표는 폭·높이 비율)."""
+    h, w = arr.shape[:2]
+    yy, xx = np.mgrid[0:h, 0:w]
+    rr = r * w
+    d = (np.abs(xx - cx * w) / rr) ** 0.75 + (np.abs(yy - cy * h) / rr) ** 0.75
+    a = (np.clip((1.0 - d) * rr / 2.5 + 0.5, 0, 1) * alpha)[:, :, None]
+    rgb = arr[:, :, :3].astype(np.float32)
+    fixed = ((rgb - 255.0 * a) / (1 - a)).clip(0, 255)
+    # 표식 경계에 남는 가는 선만 주변 중간값으로 정리
+    med = np.array(Image.fromarray(fixed.astype(np.uint8)).filter(ImageFilter.MedianFilter(9)), dtype=np.float32)
+    edge = (np.clip(1 - np.abs(1.0 - d) * rr / 5, 0, 1) * 1.6).clip(0, 1)[:, :, None]
+    arr[:, :, :3] = (fixed * (1 - edge) + med * edge).astype(np.uint8)
+    return arr
+
+
 def clean_room_tile(cell_img: Image.Image, dst_path: Path, clean_corner: bool = False, out_w: int = 640, out_h: int = 360) -> dict:
     arr = np.array(cell_img.convert("RGBA"), dtype=np.uint8)
     arr[:, :, 3] = 255
-    if clean_corner:
+    if dst_path.stem == "room_forge":
+        arr = _unblend_sparkle(arr)
+    elif clean_corner:
         arr = _clean_corner_watermark(arr, pw_ratio=0.10, ph_ratio=0.13)
     out = Image.fromarray(arr, mode="RGBA").resize((out_w, out_h), Image.Resampling.LANCZOS)
     dst_path.parent.mkdir(parents=True, exist_ok=True)
-    out.save(dst_path, "PNG")
+    save_png(out, dst_path)
     return {
         "file": str(dst_path.relative_to(OUT_ROOT)).replace("\\", "/"),
         "size": [out_w, out_h],
@@ -757,7 +846,7 @@ def clean_bg_16_9(src_path: Path, dst_path: Path, out_w: int = 1920, out_h: int 
 
     out = Image.fromarray(arr, mode="RGBA").resize((out_w, out_h), Image.Resampling.LANCZOS)
     dst_path.parent.mkdir(parents=True, exist_ok=True)
-    out.save(dst_path, "PNG")
+    save_png(out, dst_path)
     return {
         "file": str(dst_path.relative_to(OUT_ROOT)).replace("\\", "/"),
         "size": [out_w, out_h],
@@ -777,7 +866,7 @@ def analyze_output(path: Path, mode: str) -> dict:
     opaque_ratio = opaque / max(1, total)
 
     white_fringe_ratio = 0.0
-    if mode in ("flood_white", "global_white_holes"):
+    if mode in ("flood_white", "flood_white_holes", "global_white_holes"):
         trans = alpha <= 16
         h, w = alpha.shape
         adj = np.zeros((h, w), dtype=bool)
@@ -797,6 +886,49 @@ def analyze_output(path: Path, mode: str) -> dict:
         "opaqueRatio": round(opaque_ratio, 4),
         "whiteFringeRatio": round(white_fringe_ratio, 4),
     }
+
+
+def cell_box(spec: SheetSpec, sw: int, sh: int, idx: int) -> Tuple[int, int, int, int]:
+    """시트 셀의 크롭 박스 (안전 마진 포함). row_bounds가 있으면 실측 행 경계를 사용."""
+    r, c = idx // spec.cols, idx % spec.cols
+    cell_w, cell_h = sw / spec.cols, sh / spec.rows
+    y0, y1 = r * cell_h, (r + 1) * cell_h
+    if spec.row_bounds:
+        y0, y1 = spec.row_bounds[r] * sh, spec.row_bounds[r + 1] * sh
+    mx, my = cell_w * spec.margin_ratio, cell_h * spec.margin_ratio
+    return (
+        int(round(c * cell_w + mx)),
+        int(round(y0 + my)),
+        int(round((c + 1) * cell_w - mx)),
+        int(round(y1 - my)),
+    )
+
+
+def process_sheet(spec: SheetSpec) -> Tuple[int, int, List[Tuple[str, dict]]]:
+    """시트 한 장을 셀별로 크롭·투명화해 저장하고 manifest 항목을 돌려준다."""
+    sheet_img = Image.open(RAW_DIR / spec.source_file).convert("RGBA")
+    sw, sh = sheet_img.size
+    out_dir = OUT_ROOT / spec.out_subdir
+    out_dir.mkdir(parents=True, exist_ok=True)
+    entries: List[Tuple[str, dict]] = []
+    for idx, name in enumerate(spec.names):
+        cell = sheet_img.crop(cell_box(spec, sw, sh, idx))
+        cell_mode = (spec.cell_modes or {}).get(name, spec.mode)
+        fitted = trim_and_fit(apply_mode(cell, cell_mode), spec.size, spec.padding_ratio)
+        dst_path = out_dir / f"{name}.png"
+        save_png(fitted, dst_path)
+        stats = analyze_output(dst_path, cell_mode)
+        entries.append((name, {
+            "file": str(dst_path.relative_to(OUT_ROOT)).replace("\\", "/"),
+            "size": [spec.size, spec.size],
+            "mode": cell_mode,
+            "source": spec.source_file,
+            "cell": [idx // spec.cols, idx % spec.cols],
+            "opaqueRatio": stats["opaqueRatio"],
+            "whiteFringeRatio": stats["whiteFringeRatio"],
+            "empty": stats["empty"],
+        }))
+    return sw, sh, entries
 
 
 def main() -> int:
@@ -923,7 +1055,7 @@ def main() -> int:
         processed = apply_mode(cell, pmode)
         fitted = trim_and_fit(processed, 256, 0.07)
         dst_path = gp_out_dir / f"{pname}.png"
-        fitted.save(dst_path, "PNG")
+        save_png(fitted, dst_path)
         rel = str(dst_path.relative_to(OUT_ROOT)).replace("\\", "/")
         stats = analyze_output(dst_path, pmode)
         if stats["empty"]:
@@ -943,58 +1075,33 @@ def main() -> int:
 
     print("\n[B-2] 스프라이트 / VFX / UI / 아바타 시트 20종 크롭 및 투명화")
     for spec in SHEET_SPECS:
-        src_path = RAW_DIR / spec.source_file
-        if not src_path.exists():
+        if not (RAW_DIR / spec.source_file).exists():
             print(f"  [MISS] {spec.source_file}")
             return 1
 
-        sheet_img = Image.open(src_path).convert("RGBA")
-        sw, sh = sheet_img.size
-        cell_w = sw / spec.cols
-        cell_h = sh / spec.rows
-        out_dir = OUT_ROOT / spec.out_subdir
-        out_dir.mkdir(parents=True, exist_ok=True)
-        manifest["categories"].setdefault(spec.out_subdir, [])
+    # 시트끼리는 서로 독립이므로 병렬 처리하고, 결과는 시트 순서대로 합친다
+    with ProcessPoolExecutor(max_workers=4) as pool:
+        for spec, (sw, sh, entries) in zip(SHEET_SPECS, pool.map(process_sheet, SHEET_SPECS)):
+            print(f"  -> {spec.source_file} ({sw}x{sh}, {spec.cols}x{spec.rows}, {spec.size}px)")
+            category = manifest["categories"].setdefault(spec.out_subdir, [])
+            for name, entry in entries:
+                rel = entry["file"]
+                if entry.pop("empty"):
+                    empty_issues.append(rel)
+                if entry["whiteFringeRatio"] > 0.25:
+                    fringe_warnings.append(f"{rel} ({entry['whiteFringeRatio']*100:.1f}%)")
+                manifest["assets"][f"{spec.out_subdir}/{name}"] = entry
+                if rel not in category:
+                    category.append(rel)
+                produced_files.add(rel)
 
-        print(f"  -> {spec.source_file} ({sw}x{sh}, {spec.cols}x{spec.rows}, {spec.size}px)")
-        for idx, name in enumerate(spec.names):
-            r = idx // spec.cols
-            c = idx % spec.cols
-            mx = cell_w * spec.margin_ratio
-            my = cell_h * spec.margin_ratio
-            box = (
-                int(round(c * cell_w + mx)),
-                int(round(r * cell_h + my)),
-                int(round((c + 1) * cell_w - mx)),
-                int(round((r + 1) * cell_h - my)),
-            )
-            cell = sheet_img.crop(box)
-            cell_mode = (spec.cell_modes or {}).get(name, spec.mode)
-            processed = apply_mode(cell, cell_mode)
-            fitted = trim_and_fit(processed, spec.size, spec.padding_ratio)
+    # 두상 중복 이목구비 제거 / 피부 레이어 분리 / NPC 팔 합성
+    from avatar_postprocess import postprocess_all
+    postprocess_all()
 
-            dst_path = out_dir / f"{name}.png"
-            fitted.save(dst_path, "PNG")
-            rel = str(dst_path.relative_to(OUT_ROOT)).replace("\\", "/")
-            stats = analyze_output(dst_path, cell_mode)
-
-            if stats["empty"]:
-                empty_issues.append(rel)
-            if stats["whiteFringeRatio"] > 0.25:
-                fringe_warnings.append(f"{rel} ({stats['whiteFringeRatio']*100:.1f}%)")
-
-            manifest["assets"][f"{spec.out_subdir}/{name}"] = {
-                "file": rel,
-                "size": [spec.size, spec.size],
-                "mode": cell_mode,
-                "source": spec.source_file,
-                "cell": [r, c],
-                "opaqueRatio": stats["opaqueRatio"],
-                "whiteFringeRatio": stats["whiteFringeRatio"],
-            }
-            if rel not in manifest["categories"][spec.out_subdir]:
-                manifest["categories"][spec.out_subdir].append(rel)
-            produced_files.add(rel)
+    # 파이썬 초안(또는 같은 이름으로 교체된 시트)을 기존 파츠 위에 덮어쓴다
+    import draft_sheets
+    draft_sheets.main()
 
     manifest["totalProduced"] = len(produced_files)
     manifest_path = OUT_ROOT / "manifest.json"

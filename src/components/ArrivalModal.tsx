@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react';
 import { Coins, Eye, FastForward, Heart, Swords, X, Zap } from 'lucide-react';
 import { TERRAINS } from '../data/terrains';
 import { useGameStore } from '../store/useGameStore';
@@ -13,14 +14,31 @@ import { CharacterAvatar } from './CharacterAvatar';
 export function ArrivalModal() {
   const { modal, expeditions, roster, lastSettled, setModal, watchArrivedBattle, skipArrivedBattle } =
     useGameStore();
+  const [selectedExpIdx, setSelectedExpIdx] = useState(0);
+
+  useEffect(() => {
+    if (modal !== 'arrival') return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setModal('none');
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [modal, setModal]);
 
   if (modal !== 'arrival') return null;
 
   const arrived = expeditions.filter((e) => e.phase === 'arrived');
+  const activeExp = arrived[selectedExpIdx] ?? arrived[0];
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4">
-      <div className="wood-frame relative flex max-h-[90dvh] w-full max-w-3xl flex-col rounded-2xl p-3 pt-8">
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4"
+      onClick={() => setModal('none')}
+    >
+      <div
+        className="wood-frame relative flex max-h-[90dvh] w-full max-w-3xl flex-col rounded-2xl p-3 pt-8"
+        onClick={(e) => e.stopPropagation()}
+      >
         {/* 상단 돌출 황금 ARRIVED! 리본 */}
         <div className="absolute -top-5 left-1/2 -translate-x-1/2">
           <div className="brass-btn flex items-center gap-2 rounded-xl px-8 py-1.5 text-lg font-black tracking-widest">
@@ -64,10 +82,7 @@ export function ArrivalModal() {
                       return lastSettled.result.breakdown.map((entry) => (
                         <div key={entry.mercId} className="flex items-center gap-2.5">
                           <CharacterAvatar
-                            id={entry.mercId}
-                            raceId={entry.raceId}
-                            classId={entry.classId}
-                            name={entry.name}
+                            merc={roster.find((m) => m.id === entry.mercId) ?? { ...entry, id: entry.mercId }}
                             size="xs"
                             shape="circle"
                           />
@@ -93,7 +108,8 @@ export function ArrivalModal() {
               )}
             </div>
           ) : (
-            arrived.map((exp) => {
+            (() => {
+              const exp = activeExp;
               const terrain = TERRAINS[exp.contract.terrainId];
               const party = exp.partyIds
                 .map((id) => roster.find((m) => m.id === id))
@@ -101,9 +117,29 @@ export function ArrivalModal() {
 
               return (
                 <div key={exp.id} className="space-y-4">
+                  {/* 도착 원정대 2팀 이상일 때 상단 선택 탭 */}
+                  {arrived.length > 1 && (
+                    <div className="flex flex-wrap gap-1.5 border-b border-[#bfa170] pb-2">
+                      {arrived.map((a, idx) => (
+                        <button
+                          key={a.id}
+                          type="button"
+                          onClick={() => setSelectedExpIdx(idx)}
+                          className={`rounded-lg border-2 px-3 py-1 text-xs font-black transition ${
+                            activeExp?.id === a.id
+                              ? 'border-[#160d07] bg-amber-400 text-[#160d07]'
+                              : 'border-[#bfa170] bg-[#e9d8b4] text-[#4d351d] hover:brightness-105'
+                          }`}
+                        >
+                          {idx + 1}. {a.contract.title}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+
                   {/* 전장 대치 미리보기 배너 */}
                   <div
-                    className="relative overflow-hidden rounded-xl border-[3px] border-[#160d07] p-4 pb-9 shadow-inner"
+                    className="relative overflow-hidden rounded-xl border-[3px] border-[#160d07] p-4 shadow-inner"
                     style={{
                       background: `linear-gradient(180deg, #${terrain.floorAccentColor
                         .toString(16)
@@ -126,10 +162,8 @@ export function ArrivalModal() {
                       <div className="flex -space-x-2">
                         {party.map((m) => (
                           <CharacterAvatar
+                            merc={m}
                             key={m.id}
-                            raceId={m.raceId}
-                            classId={m.classId}
-                            name={m.name}
                             size="sm"
                             shape="circle"
                           />
@@ -145,8 +179,8 @@ export function ArrivalModal() {
                     </div>
                   </div>
 
-                  {/* 시안 4 스타일: 전장 하단에 겹쳐지는 WATCH / SKIP 대형 버튼 */}
-                  <div className="-mt-9 relative z-10 flex justify-center gap-3 px-4">
+                  {/* 깔끔하게 분리된 WATCH / SKIP 대형 버튼 */}
+                  <div className="mt-1 flex justify-center gap-3 px-4">
                     <button
                       type="button"
                       onClick={() => watchArrivedBattle(exp.id)}
@@ -184,10 +218,8 @@ export function ArrivalModal() {
                       <div className="flex gap-1">
                         {party.slice(0, 5).map((m) => (
                           <CharacterAvatar
+                            merc={m}
                             key={m.id}
-                            raceId={m.raceId}
-                            classId={m.classId}
-                            name={m.name}
                             size="xs"
                             shape="circle"
                           />
@@ -206,7 +238,7 @@ export function ArrivalModal() {
                   </div>
                 </div>
               );
-            })
+            })()
           )}
         </div>
       </div>

@@ -31,7 +31,7 @@ export function GuildMapView() {
   };
 
   return (
-    <div className="mx-auto grid max-w-7xl grid-cols-1 gap-4 lg:grid-cols-12">
+    <div className="mx-auto grid max-w-[1520px] grid-cols-1 gap-4 lg:grid-cols-12">
       {lastSettled && (
         <div className="parchment-card col-span-1 flex flex-wrap items-center justify-between gap-3 rounded-2xl px-5 py-3 lg:col-span-12">
           <div>
@@ -117,27 +117,13 @@ export function GuildMapView() {
             </div>
           </div>
 
-          {/* 대륙 사건 예고 마커 */}
-          <div
-            className="pointer-events-none absolute z-10 -translate-x-1/2 -translate-y-1/2"
-            style={{
-              left: `${(NODE_POS[worldForecast.terrainId]?.x ?? 50) + 5}%`,
-              top: `${Math.max(10, (NODE_POS[worldForecast.terrainId]?.y ?? 50) - 9)}%`,
-            }}
-          >
-            <img
-              src={getMapMarkerUrl('map_event_war')}
-              alt={worldForecast.title}
-              className="h-8 w-8 animate-pulse object-contain drop-shadow"
-            />
-          </div>
-
           {/* 5대 지형 노드 */}
           {TERRAIN_LIST.map((terrain) => {
             const pos = NODE_POS[terrain.id];
             const matchingContract = contracts.find((c) => c.terrainId === terrain.id);
             const nodeExps = expeditions.filter((e) => e.contract.terrainId === terrain.id);
             const hasArrived = nodeExps.some((e) => e.phase === 'arrived');
+            const isForecastTarget = worldForecast.terrainId === terrain.id;
             const pinKey = hasArrived
               ? 'map_badge_arrived'
               : matchingContract?.isBlind
@@ -147,6 +133,9 @@ export function GuildMapView() {
               : matchingContract && matchingContract.difficulty >= 4
               ? 'map_pin_urgent'
               : 'map_pin_contract';
+            const nodeTitle = matchingContract
+              ? `${matchingContract.title} · 난이도 ★${matchingContract.difficulty} · 보상 ${matchingContract.rewardGold.toLocaleString()}G`
+              : `${terrain.name} — 현재 대기 중`;
 
             return (
               <div
@@ -156,16 +145,31 @@ export function GuildMapView() {
               >
                 <button
                   type="button"
+                  title={nodeTitle}
                   onClick={() => {
                     if (hasArrived) setModal('arrival');
                     else if (matchingContract) selectContract(matchingContract.id);
                   }}
-                  className={`flex flex-col items-center rounded-xl border-[2.5px] border-[#160d07] px-2.5 py-1 text-center shadow-lg transition hover:scale-105 ${
+                  className={`relative flex flex-col items-center rounded-xl border-[2.5px] border-[#160d07] px-2.5 py-1 text-center shadow-lg transition hover:scale-105 ${
+                    isForecastTarget ? 'ring-2 ring-orange-400 ring-offset-1 ring-offset-[#160d07]' : ''
+                  } ${
                     hasArrived
                       ? 'animate-bounce bg-rose-600/95 text-white'
                       : 'bg-[#362417]/92 text-amber-100 hover:bg-[#493120]'
                   }`}
                 >
+                  {isForecastTarget && (
+                    <span
+                      title={`사건 예고: ${worldForecast.title} (${worldForecast.turnsUntil}T)`}
+                      className="absolute -right-2.5 -top-2.5 z-20 flex h-6 w-6 items-center justify-center rounded-full border-2 border-[#160d07] bg-orange-500 shadow"
+                    >
+                      <img
+                        src={getMapMarkerUrl('map_event_war')}
+                        alt={worldForecast.title}
+                        className="h-4 w-4 animate-pulse object-contain"
+                      />
+                    </span>
+                  )}
                   <img
                     src={getMapMarkerUrl(pinKey)}
                     alt={terrain.name}

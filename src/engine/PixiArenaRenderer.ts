@@ -10,14 +10,12 @@ import {
   Texture,
   TilingSprite,
 } from 'pixi.js';
-import {
-  AVATAR_CANVAS_SIZE,
-  headIncludesRaceFeatures,
-  resolveSlotAnchor,
-} from '../data/avatarAnchors';
+import { AVATAR_CANVAS_SIZE } from '../data/avatarAnchors';
 import { TERRAINS } from '../data/terrains';
+import { useAvatarStudioStore } from '../store/useAvatarStudioStore';
 import type { BattleProp, BattleUnit, FloorDecal, SlashVfx } from '../types/battle';
-import type { TerrainId, WeaponStyle } from '../types/game';
+import { muzzleForFace } from '../data/avatarAnchors';
+import type { MercAppearance, TerrainId, WeaponStyle } from '../types/game';
 import {
   getAvatarPartUrl,
   getEnemySpriteUrl,
@@ -28,15 +26,16 @@ import {
   getWeaponSpriteUrl,
 } from '../utils/assetUrls';
 import { buildMercAppearance } from '../utils/avatarBuilder';
+import { layoutAvatar } from '../utils/avatarLayout';
 import type { BattleSimulator } from './BattleSimulator';
+import { buildPixiAvatar, type PixiAvatar } from './pixiAvatar';
 
 interface UnitVisual {
   root: Container;
   bodyGroup: Container;
   bodyGfx?: Graphics;
   enemySprite?: Sprite;
-  faceSprite?: Sprite;
-  fxSprite?: Sprite;
+  avatar?: PixiAvatar;
   defaultFaceId?: string;
   currentFaceId?: string;
   defaultFxId?: string;
@@ -82,12 +81,39 @@ const MINION_SPRITE_IDS = [
   'minion_temple_acolyte',
 ];
 
-function hexToNumber(hex: string): number {
-  return parseInt(hex.replace('#', ''), 16) || 0xffffff;
+/** 길드·명단과 같은 외형을 쓰되, 생활 습관 FX(맥주잔·하트 등)는 전투에서 뺀다. */
+function battleAppearance(unit: BattleUnit): MercAppearance {
+  const look = {
+    id: unit.mercenaryId,
+    name: unit.name,
+    raceId: unit.raceId ?? ('human' as const),
+    classId: unit.classId,
+  };
+  const combatFx = buildMercAppearance({
+    ...look,
+    personality: unit.combatTemperament
+      ? { combatTemperament: unit.combatTemperament, loungeHabit: 'loner', quirks: [] }
+      : undefined,
+  }).comicFxId;
+  return { ...buildMercAppearance({ ...look, personality: unit.personality }), comicFxId: combatFx };
 }
+
+/** 256 캔버스 환산 아바타 높이 = 유닛 반지름 × 이 값 */
+const AVATAR_HEIGHT_PER_RADIUS = 3.15;
+/** 리그 좌표 기준 어깨~손바닥 길이 */
+const ARM_REACH = 54;
 
 /** 45° 대각선 원본 무기 스프라이트를 수평 0° 기준으로 정렬하는 기본 각도 오프셋 */
 const WEAPON_DIAG_OFFSET = -Math.PI / 4;
+
+/** 무기 PNG(대각선)에서 손이 쥐는 지점·세우는 각도·휘두름 비율. 활과 석궁은 휘두르지 않고 적을 겨눈다. */
+function weaponGrip(key: string | undefined): { x: number; y: number; rotation: number; swing: number } {
+  if (key?.includes('crossbow')) return { x: 0.36, y: 0.64, rotation: Math.PI / 4, swing: 0.1 };
+  if (key?.includes('bow')) return { x: 0.36, y: 0.4, rotation: Math.PI * 0.75, swing: 0.1 };
+  // 독 단검만 원화가 칼끝을 왼쪽 아래로 그려 자루가 반대편에 있다
+  if (key?.includes('poison_dagger')) return { x: 0.64, y: 0.34, rotation: Math.PI * 0.75, swing: 1 };
+  return { x: 0.28, y: 0.72, rotation: WEAPON_DIAG_OFFSET, swing: 1 };
+}
 
 /**
  * PixiJS v8 기반 4단 레이어 디오라마 탑다운 아레나 렌더러 (v5 — 1·2차 에셋 259종 전면 연동).
@@ -137,42 +163,18 @@ export class PixiArenaRenderer {
     for (const id of MINION_SPRITE_IDS) urls.add(getNpcSpriteUrl(id));
 
     // 실시간 표정 / 코믹 VFX 전환용 핵심 텍스처
-    urls.add(getAvatarPartUrl('face_hit_wince'));
-    urls.add(getAvatarPartUrl('face_star_hype'));
-    urls.add(getAvatarPartUrl('face_ko_xx'));
+    for (const face of ['face_hit_wince', 'face_star_hype', 'face_ko_xx']) {
+      urls.add(getAvatarPartUrl(face));
+      urls.add(getAvatarPartUrl(muzzleForFace(face)));
+    }
     urls.add(getAvatarPartUrl('fx_anger_vein'));
     urls.add(getAvatarPartUrl('fx2_angry_steam'));
     urls.add(getAvatarPartUrl('fx2_clang_spark'));
 
     for (const u of simulator.units) {
       if (u.isAlly && u.raceId) {
-        const recipe = buildMercAppearance({
-          id: u.mercenaryId,
-          name: u.name,
-          raceId: u.raceId,
-          classId: u.classId,
-          personality: u.combatTemperament
-            ? { combatTemperament: u.combatTemperament, loungeHabit: 'loner', quirks: [] }
-            : undefined,
-        });
-        [
-          recipe.backId,
-          recipe.bodyId,
-          recipe.bootsId,
-          recipe.outfitId,
-          recipe.armsId,
-          recipe.headId,
-          headIncludesRaceFeatures(recipe.headId) ? undefined : recipe.raceHeadId,
-          recipe.hatId === 'hat_assassin_hood' || recipe.hatId === 'hatf_assassin_hood' || recipe.hatId === 'hatf_cleric_coif'
-            ? undefined
-            : recipe.hairId,
-          recipe.faceId,
-          recipe.traitPropId,
-          recipe.hatId,
-          recipe.comicFxId,
-        ].forEach((partId) => {
-          if (partId) urls.add(getAvatarPartUrl(partId));
-        });
+        const recipe = battleAppearance(u);
+        for (const layer of layoutAvatar(recipe)) urls.add(getAvatarPartUrl(layer.partId));
         if (u.weaponSpriteKey) {
           urls.add(getWeaponSpriteUrl(u.weaponSpriteKey));
         }
@@ -331,100 +333,27 @@ export class PixiArenaRenderer {
     const bodyGroup = new Container();
     let bodyGfx: Graphics | undefined;
     let enemySprite: Sprite | undefined;
-    let faceSprite: Sprite | undefined;
-    let fxSprite: Sprite | undefined;
+    let avatar: PixiAvatar | undefined;
     let defaultFaceId: string | undefined;
     let defaultFxId: string | undefined;
 
     if (unit.isAlly && unit.raceId) {
       // 아군 영웅: 2차 모듈형 SD 아바타 조립 (head + faces_default 포함)
-      const recipe = buildMercAppearance({
-        id: unit.mercenaryId,
-        name: unit.name,
-        raceId: unit.raceId,
-        classId: unit.classId,
-        personality: unit.combatTemperament
-          ? { combatTemperament: unit.combatTemperament, loungeHabit: 'loner', quirks: [] }
-          : undefined,
-      });
+      const recipe = battleAppearance(unit);
       defaultFaceId = recipe.faceId;
       defaultFxId = recipe.comicFxId;
 
-      const avatarContainer = new Container();
-      avatarContainer.sortableChildren = true;
-      const targetHeight = unit.radius * 3.15;
-      avatarContainer.scale.set(targetHeight / AVATAR_CANVAS_SIZE);
-
-      const addPart = (
-        slot: Parameters<typeof resolveSlotAnchor>[0],
-        partId?: string,
-        tint?: number
-      ): Sprite | undefined => {
-        if (!partId) return undefined;
-        const tex = this.texCache.get(getAvatarPartUrl(partId));
-        if (!tex) return undefined;
-        const cfg = resolveSlotAnchor(slot, partId, recipe.bodyId);
-        const spr = new Sprite(tex);
-        // 모든 파츠를 React(SdAvatar)와 동일하게 256×256 마스터 캔버스 기준으로 정규화
-        const normScale = AVATAR_CANVAS_SIZE / Math.max(tex.width, tex.height);
-        spr.anchor.set(cfg.anchorX, cfg.anchorY);
-        spr.position.set(cfg.dx, cfg.dy);
-        spr.scale.set((cfg.scaleX ?? 1) * cfg.scale * normScale, cfg.scale * normScale);
-        spr.zIndex = cfg.zIndex;
-        if (tint !== undefined) spr.tint = tint;
-        avatarContainer.addChild(spr);
-        return spr;
-      };
-
-      addPart('back', recipe.backId);
-      const bodySpr = addPart('body', recipe.bodyId, hexToNumber(recipe.skinTint));
-      if (bodySpr && recipe.headId) {
-        // head_* 종족 두상이 얹히므로 body 마네킹 머리 영역을 가려 뒤통수 삐져나옴 방지
-        const bodyMask = new Graphics();
-        bodyMask.rect(-140, -96, 280, 140).fill(0xffffff);
-        avatarContainer.addChild(bodyMask);
-        bodySpr.mask = bodyMask;
-      }
-
-      const skinNum = hexToNumber(recipe.skinTint);
-      addPart('boots', recipe.bootsId, recipe.bootsId === 'leg_base_bare' ? skinNum : undefined);
-      addPart('outfit', recipe.outfitId);
-      addPart('arms', recipe.armsId, recipe.armsId?.startsWith('arm_base_') ? skinNum : undefined);
-      addPart('head', recipe.headId);
-      if (!headIncludesRaceFeatures(recipe.headId)) {
-        addPart('raceHead', recipe.raceHeadId);
-      }
-      if (
-        recipe.hatId !== 'hat_assassin_hood' &&
-        recipe.hatId !== 'hatf_assassin_hood' &&
-        recipe.hatId !== 'hatf_cleric_coif'
-      ) {
-        addPart('hair', recipe.hairId);
-      }
-      faceSprite = addPart('face', recipe.faceId);
-      addPart('traitProp', recipe.traitPropId);
-      addPart('hat', recipe.hatId);
-      fxSprite = addPart('comicFx', recipe.comicFxId);
-
-      if (!fxSprite) {
-        const angerTex = this.texCache.get(getAvatarPartUrl('fx2_angry_steam'));
-        if (angerTex) {
-          const cfg = resolveSlotAnchor('comicFx', 'fx2_angry_steam', recipe.bodyId);
-          const normScale = AVATAR_CANVAS_SIZE / Math.max(angerTex.width, angerTex.height);
-          fxSprite = new Sprite(angerTex);
-          fxSprite.anchor.set(cfg.anchorX, cfg.anchorY);
-          fxSprite.position.set(cfg.dx, cfg.dy);
-          fxSprite.scale.set(cfg.scale * normScale);
-          fxSprite.zIndex = cfg.zIndex;
-          fxSprite.visible = false;
-          avatarContainer.addChild(fxSprite);
-        }
-      }
+      avatar = buildPixiAvatar(
+        recipe,
+        (partId) => this.texCache.get(getAvatarPartUrl(partId)),
+        useAvatarStudioStore.getState().globalAnchors
+      );
+      avatar.container.scale.set((unit.radius * AVATAR_HEIGHT_PER_RADIUS) / AVATAR_CANVAS_SIZE);
 
       const ring = new Graphics();
       ring.ellipse(0, 2, unit.radius * 0.92, unit.radius * 0.4).stroke({ color: unit.accentColor, width: 2, alpha: 0.85 });
       bodyGroup.addChild(ring);
-      bodyGroup.addChild(avatarContainer);
+      bodyGroup.addChild(avatar.container);
     } else if (unit.enemySpriteId && this.texCache.has(getEnemySpriteUrl(unit.enemySpriteId))) {
       const tex = this.texCache.get(getEnemySpriteUrl(unit.enemySpriteId))!;
       enemySprite = new Sprite(tex);
@@ -458,12 +387,13 @@ export class PixiArenaRenderer {
     if (unit.isAlly) {
       const wTex = unit.weaponSpriteKey ? this.texCache.get(getWeaponSpriteUrl(unit.weaponSpriteKey)) : undefined;
       if (wTex) {
-        // 45° 대각선 무기 스프라이트: anchor(0.2, 0.8) + -Math.PI/4 기본 보정
+        // 45° 대각선 무기 스프라이트: anchor(0.28, 0.72) + -Math.PI/4 기본 보정
         weaponSprite = new Sprite(wTex);
-        weaponSprite.anchor.set(0.2, 0.8);
+        const grip = weaponGrip(unit.weaponSpriteKey);
+        weaponSprite.anchor.set(grip.x, grip.y);
         const targetW = 36 * unit.scale * 1.15;
         weaponSprite.scale.set(targetW / Math.max(wTex.width, wTex.height));
-        weaponSprite.rotation = WEAPON_DIAG_OFFSET;
+        weaponSprite.rotation = grip.rotation;
         weaponPivot.addChild(weaponSprite);
       } else {
         this.drawFloatingWeapon(weaponGfx, unit.weaponStyle, unit.weaponColor, unit.weaponGlowColor, unit.isAlly);
@@ -481,12 +411,6 @@ export class PixiArenaRenderer {
 
     if (unit.isAlly) {
       labelContainer = new Container();
-      const plateW = 72;
-      const plateBg = new Graphics();
-      plateBg.roundRect(-plateW / 2, -24, plateW, 18, 5).fill({ color: 0x16110e, alpha: 0.85 });
-      plateBg.roundRect(-plateW / 2, -24, plateW, 18, 5).stroke({ color: unit.accentColor, width: 1.8 });
-      labelContainer.addChild(plateBg);
-
       const nameText = new Text({
         text: unit.name,
         style: new TextStyle({
@@ -497,8 +421,13 @@ export class PixiArenaRenderer {
         }),
       });
       nameText.anchor.set(0.5, 0.5);
-      nameText.y = -15;
-      labelContainer.addChild(nameText);
+      nameText.y = -12;
+      // 이름 길이에 맞춘 얇은 명패: 옆 용병의 얼굴을 덜 가린다
+      const plateW = nameText.width + 12;
+      const plateBg = new Graphics();
+      plateBg.roundRect(-plateW / 2, -19, plateW, 14, 4).fill({ color: 0x16110e, alpha: 0.72 });
+      plateBg.roundRect(-plateW / 2, -19, plateW, 14, 4).stroke({ color: unit.accentColor, width: 1.2 });
+      labelContainer.addChild(plateBg, nameText);
 
       const hpBg = new Graphics();
       hpBg.roundRect(-24, -4, 48, 5, 2).fill({ color: 0x1c1917, alpha: 0.92 });
@@ -516,8 +445,7 @@ export class PixiArenaRenderer {
       bodyGroup,
       bodyGfx,
       enemySprite,
-      faceSprite,
-      fxSprite,
+      avatar,
       defaultFaceId,
       currentFaceId: defaultFaceId,
       defaultFxId,
@@ -689,7 +617,7 @@ export class PixiArenaRenderer {
       }
 
       // 아군 실시간 표정 (기본 faces_default <-> 전투 faces)
-      if (u.isAlly && vis.faceSprite && vis.defaultFaceId) {
+      if (vis.avatar && vis.defaultFaceId) {
         const hpRatio = u.hp / Math.max(1, u.maxHp);
         const desiredFace =
           hpRatio < 0.25
@@ -701,30 +629,21 @@ export class PixiArenaRenderer {
             : vis.defaultFaceId;
 
         if (desiredFace !== vis.currentFaceId) {
-          const faceTex = this.texCache.get(getAvatarPartUrl(desiredFace));
-          if (faceTex) {
-            vis.faceSprite.texture = faceTex;
-            vis.currentFaceId = desiredFace;
-          }
+          vis.avatar.setFace(desiredFace);
+          vis.currentFaceId = desiredFace;
         }
       }
 
       // 코믹 VFX 전환 (피격 -> fx2_clang_spark, 상쇄/넉백 -> fx2_angry_steam)
-      if (u.isAlly && vis.fxSprite) {
+      if (vis.avatar) {
         const desiredFx = isFlash
           ? 'fx2_clang_spark'
           : u.knockbackTimer > 0 || u.state === 'skill'
           ? 'fx2_angry_steam'
           : vis.defaultFxId;
-        if (desiredFx) {
-          const fxTex = this.texCache.get(getAvatarPartUrl(desiredFx));
-          if (fxTex && vis.currentFxId !== desiredFx) {
-            vis.fxSprite.texture = fxTex;
-            vis.currentFxId = desiredFx;
-          }
-          vis.fxSprite.visible = true;
-        } else {
-          vis.fxSprite.visible = false;
+        if (vis.currentFxId !== desiredFx) {
+          vis.avatar.setFx(desiredFx);
+          vis.currentFxId = desiredFx;
         }
       }
 
@@ -735,8 +654,9 @@ export class PixiArenaRenderer {
       } else {
         vis.weaponPivot.x = u.radius * 0.92 + u.weaponThrust + u.weaponOffsetX;
         vis.weaponPivot.y = -u.radius * 0.72 + u.weaponOffsetY;
-        vis.weaponPivot.rotation = u.weaponSwingAngle * u.facing;
+        vis.weaponPivot.rotation = u.weaponSwingAngle * u.facing * (vis.weaponSprite ? weaponGrip(u.weaponSpriteKey).swing : 1);
       }
+      if (vis.avatar) this.poseArms(vis.avatar, vis.weaponPivot);
 
       if (vis.labelContainer && vis.hpBarFill) {
         vis.labelContainer.visible = true;
@@ -839,6 +759,20 @@ export class PixiArenaRenderer {
     this.world.scale.set(zoom);
     this.world.x = screenW * 0.5 - this.cameraX * zoom + shakeX;
     this.world.y = screenH * 0.5 - this.cameraY * zoom + shakeY;
+  }
+
+  /** 무기 든 팔(먼 쪽)은 손잡이를 향해 뻗고, 반대 팔은 반동처럼 작게 따라 움직인다. */
+  private poseArms(avatar: PixiAvatar, weapon: Container): void {
+    const { near, far } = avatar;
+    if (!far) return;
+    const k = avatar.container.scale.x;
+    const dx = weapon.x / k - far.joint.x;
+    const dy = weapon.y / k - far.joint.y;
+    // 팔은 아래(+y)로 늘어진 그림이므로 90°를 뺀다
+    far.joint.rotation = Math.atan2(dy, dx) - Math.PI / 2;
+    const stretch = Math.max(0.8, Math.min(1.25, Math.hypot(dx, dy) / ARM_REACH));
+    far.joint.scale.set(1, stretch);
+    if (near) near.joint.rotation = near.restRotation + Math.sin(far.joint.rotation + Math.PI / 2) * 0.35;
   }
 
   private drawDecalStamp(g: Graphics, decal: FloorDecal): void {

@@ -1,12 +1,12 @@
-import { useMemo } from 'react';
+import { useMemo, type CSSProperties } from 'react';
 import {
   AVATAR_CANVAS_SIZE,
-  AVATAR_FOOT_ORIGIN,
-  headIncludesRaceFeatures,
-  resolveSlotAnchor,
+  AVATAR_PORTRAIT,
+  AVATAR_STAGE,
   type AvatarSlotKey,
   type SlotAnchorConfig,
 } from '../data/avatarAnchors';
+import { useAvatarStudioStore } from '../store/useAvatarStudioStore';
 import type {
   ClassId,
   MercAppearance,
@@ -15,6 +15,7 @@ import type {
 } from '../types/game';
 import { getAvatarPartUrl } from '../utils/assetUrls';
 import { buildMercAppearance } from '../utils/avatarBuilder';
+import { layoutAvatar, type AvatarLayer } from '../utils/avatarLayout';
 
 export interface SdAvatarProps {
   raceId: RaceId;
@@ -28,6 +29,8 @@ export interface SdAvatarProps {
   appearance?: MercAppearance;
   size?: 'xs' | 'sm' | 'md' | 'lg' | 'xl' | number;
   shape?: 'square' | 'circle' | 'none';
+  /** 기본: 원형이거나 52px 이하이면 얼굴 위주(portrait), 아니면 전신(full) */
+  framing?: 'full' | 'portrait';
   chemiMode?: boolean;
   grayscale?: boolean;
   className?: string;
@@ -53,12 +56,12 @@ const BG_BY_CLASS: Record<ClassId, string> = {
   barbarian: '#7f3c2d',
 };
 
+/** 얼굴 소품과 만화 FX는 케미 컷신의 흑백 처리에서도 원색을 유지한다. */
+const ACCENT_SLOTS: AvatarSlotKey[] = ['traitProp', 'comicFx'];
+
 /**
- * 256×256 마스터 캔버스 기반 모듈형 B급 SD 아바타 공용 컴포넌트 (2차 확장):
- * - head 레이어(z=3) 추가: 종족별 두상으로 회색 마네킹 머리를 완전히 교체
- * - 귀/뿔 포함 두상(head_elf_*, head_tiefling_*, head_beast_*) 장착 시 1차 raceHead 자동 숨김
- * - chemiMode: head·body·outfit·hair·hat·face에만 grayscale(100%) contrast(155%),
- *              traitProp·comicFx(1/2차)만 원색 포인트 컬러 유지
+ * 모듈형 B급 SD 아바타 공용 컴포넌트. 파츠 좌표는 전부 layoutAvatar()가 계산하고,
+ * 여기서는 256×256 프레임에 앉혀 그리기만 한다.
  */
 export function SdAvatar({
   raceId,
@@ -72,6 +75,7 @@ export function SdAvatar({
   appearance: appearanceProp,
   size = 'md',
   shape = 'square',
+  framing,
   chemiMode = false,
   grayscale = false,
   className = '',
@@ -82,6 +86,16 @@ export function SdAvatar({
 }: SdAvatarProps) {
   const px = typeof size === 'number' ? size : SIZE_PX[size];
   const scaleFactor = px / AVATAR_CANVAS_SIZE;
+  const isPortrait = (framing ?? (shape === 'circle' || px <= 52 ? 'portrait' : 'full')) === 'portrait';
+
+  // 사용자가 아바타 스튜디오에서 저장한 전역 오프셋 & 개별 파츠 커스텀 실시간 구독
+  const globalAnchors = useAvatarStudioStore((s) => s.globalAnchors);
+  const mercOverride = useAvatarStudioStore((s) => (id ? s.mercOverrides[id] : undefined));
+
+  const mergedAnchorOverrides = useMemo(
+    () => (anchorOverrides ? { ...globalAnchors, ...anchorOverrides } : globalAnchors),
+    [globalAnchors, anchorOverrides]
+  );
 
   const recipe = useMemo(
     () =>
@@ -96,131 +110,70 @@ export function SdAvatar({
         facility,
         appearance: appearanceProp,
       }),
-    [id, name, raceId, classId, personality, fatigue, injury, facility, appearanceProp]
+    [id, name, raceId, classId, personality, fatigue, injury, facility, appearanceProp, mercOverride]
   );
 
-  const activeHeadId = headOverride ?? recipe.headId;
-  const activeFaceId = faceOverride ?? recipe.faceId;
-  const activeComicFxId = comicFxOverride !== undefined ? comicFxOverride || undefined : recipe.comicFxId;
-  const showRaceHead = !headIncludesRaceFeatures(activeHeadId) ? recipe.raceHeadId : undefined;
-  // 투구(기사/드워프) 착용 시 눈을 가리는 안경/안대 소품 자동 숨김
-  const hidesGlasses =
-    recipe.hatId === 'hat_dwarf_helm' ||
-    recipe.hatId === 'hat_knight_helm' ||
-    recipe.hatId === 'hatf_dwarf_horned' ||
-    recipe.hatId === 'hatf_knight_open';
-  const activeTraitPropId =
-    hidesGlasses && recipe.traitPropId?.startsWith('prop_eye_') ? undefined : recipe.traitPropId;
-  const hideHair =
-    recipe.hatId === 'hat_assassin_hood' ||
-    recipe.hatId === 'hatf_assassin_hood' ||
-    recipe.hatId === 'hatf_cleric_coif';
+  const layers = useMemo(
+    () =>
+      layoutAvatar(
+        {
+          ...recipe,
+          headId: headOverride ?? recipe.headId,
+          faceId: faceOverride ?? recipe.faceId,
+          comicFxId: comicFxOverride !== undefined ? comicFxOverride || undefined : recipe.comicFxId,
+        },
+        mergedAnchorOverrides
+      ),
+    [recipe, headOverride, faceOverride, comicFxOverride, mergedAnchorOverrides]
+  );
 
-  const slots: { key: AvatarSlotKey; partId?: string; isAccent?: boolean }[] = [
-    { key: 'back', partId: recipe.backId },
-    { key: 'body', partId: recipe.bodyId },
-    { key: 'boots', partId: recipe.bootsId },
-    { key: 'outfit', partId: recipe.outfitId },
-    { key: 'arms', partId: recipe.armsId },
-    { key: 'head', partId: activeHeadId },
-    { key: 'raceHead', partId: showRaceHead },
-    { key: 'hair', partId: hideHair ? undefined : recipe.hairId },
-    { key: 'face', partId: activeFaceId },
-    { key: 'traitProp', partId: activeTraitPropId, isAccent: true },
-    { key: 'hat', partId: recipe.hatId },
-    { key: 'comicFx', partId: activeComicFxId, isAccent: true },
-  ];
-
-  const renderSlotLayer = (slot: AvatarSlotKey, partId?: string, isAccent?: boolean) => {
-    if (!partId) return null;
-    const cfg = resolveSlotAnchor(slot, partId, recipe.bodyId, anchorOverrides);
-    const url = getAvatarPartUrl(partId);
-    const left = AVATAR_FOOT_ORIGIN.x + cfg.dx;
-    const top = AVATAR_FOOT_ORIGIN.y + cfg.dy;
-    const sx = (cfg.scaleX ?? 1) * cfg.scale;
-    const sy = cfg.scale;
-    const layerFilter =
-      chemiMode && !isAccent
+  const renderLayer = (layer: AvatarLayer) => {
+    const url = getAvatarPartUrl(layer.partId);
+    const { frame } = layer;
+    const isAccent = ACCENT_SLOTS.includes(layer.slot);
+    const style: CSSProperties = {
+      position: 'absolute',
+      left: AVATAR_STAGE.footX + layer.x - layer.pivotX,
+      top: AVATAR_STAGE.footY + layer.y - layer.pivotY,
+      width: AVATAR_CANVAS_SIZE,
+      height: AVATAR_CANVAS_SIZE,
+      maxWidth: 'none',
+      transformOrigin: `${layer.pivotX}px ${layer.pivotY}px`,
+      transform: `rotate(${layer.rotation}rad) scale(${layer.scaleX}, ${layer.scaleY})`,
+      clipPath: `inset(${frame.y0}px ${AVATAR_CANVAS_SIZE - frame.x1}px ${AVATAR_CANVAS_SIZE - frame.y1}px ${frame.x0}px)`,
+      filter: isAccent
+        ? undefined
+        : chemiMode
         ? 'grayscale(100%) contrast(155%)'
-        : grayscale && !isAccent
+        : grayscale
         ? 'grayscale(100%)'
-        : undefined;
+        : undefined,
+      pointerEvents: 'none',
+    };
 
-    const needsSkinTint =
-      slot === 'body' ||
-      (slot === 'arms' && partId.startsWith('arm_base_')) ||
-      (slot === 'boots' && partId === 'leg_base_bare');
-
-    if (needsSkinTint) {
-      return (
+    if (!layer.tint) {
+      return <img key={layer.key} src={url} alt="" draggable={false} style={style} />;
+    }
+    return (
+      <div key={layer.key} style={style}>
         <div
-          key={slot}
           style={{
             position: 'absolute',
-            left,
-            top,
-            width: AVATAR_CANVAS_SIZE,
-            height: AVATAR_CANVAS_SIZE,
-            zIndex: cfg.zIndex,
-            transformOrigin: `${cfg.anchorX * 100}% ${cfg.anchorY * 100}%`,
-            transform: `translate(${-cfg.anchorX * 100}%, ${-cfg.anchorY * 100}%) scale(${sx}, ${sy})`,
-            filter: layerFilter,
-            // head_* 종족 두상이 별도로 얹히므로 마네킹 머리(상단 54%)를 잘라 뒤통수 삐져나옴 방지
-            clipPath: slot === 'body' && activeHeadId ? 'inset(54% 0 0 0)' : undefined,
+            inset: 0,
+            backgroundColor: layer.tint,
+            WebkitMaskImage: `url("${url}")`,
+            maskImage: `url("${url}")`,
+            WebkitMaskSize: '100% 100%',
+            maskSize: '100% 100%',
           }}
-        >
-          <div
-            style={{
-              position: 'absolute',
-              inset: 0,
-              backgroundColor: recipe.skinTint,
-              WebkitMaskImage: `url("${url}")`,
-              maskImage: `url("${url}")`,
-              WebkitMaskSize: 'contain',
-              maskSize: 'contain',
-              WebkitMaskRepeat: 'no-repeat',
-              maskRepeat: 'no-repeat',
-              WebkitMaskPosition: 'center',
-              maskPosition: 'center',
-            }}
-          />
-          <img
-            src={url}
-            alt=""
-            draggable={false}
-            style={{
-              position: 'absolute',
-              inset: 0,
-              width: '100%',
-              height: '100%',
-              objectFit: 'contain',
-              mixBlendMode: 'multiply',
-            }}
-          />
-        </div>
-      );
-    }
-
-    return (
-      <img
-        key={slot}
-        src={url}
-        alt=""
-        draggable={false}
-        style={{
-          position: 'absolute',
-          left,
-          top,
-          width: AVATAR_CANVAS_SIZE,
-          height: AVATAR_CANVAS_SIZE,
-          objectFit: 'contain',
-          zIndex: cfg.zIndex,
-          transformOrigin: `${cfg.anchorX * 100}% ${cfg.anchorY * 100}%`,
-          transform: `translate(${-cfg.anchorX * 100}%, ${-cfg.anchorY * 100}%) scale(${sx}, ${sy})`,
-          filter: layerFilter,
-          pointerEvents: 'none',
-        }}
-      />
+        />
+        <img
+          src={url}
+          alt=""
+          draggable={false}
+          style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', mixBlendMode: 'multiply' }}
+        />
+      </div>
     );
   };
 
@@ -253,7 +206,27 @@ export function SdAvatar({
           transform: `scale(${scaleFactor})`,
         }}
       >
-        {slots.map((s) => renderSlotLayer(s.key, s.partId, s.isAccent))}
+        <div
+          style={{
+            position: 'absolute',
+            inset: 0,
+            transformOrigin: `${AVATAR_PORTRAIT.originX}px ${AVATAR_PORTRAIT.originY}px`,
+            transform: isPortrait
+              ? `translateY(${AVATAR_PORTRAIT.shiftY}px) scale(${AVATAR_PORTRAIT.scale})`
+              : undefined,
+          }}
+        >
+        <div
+          style={{
+            position: 'absolute',
+            inset: 0,
+            transformOrigin: `${AVATAR_STAGE.footX}px ${AVATAR_STAGE.footY}px`,
+            transform: `scale(${AVATAR_STAGE.scale})`,
+          }}
+        >
+          {layers.map(renderLayer)}
+        </div>
+        </div>
       </div>
     </div>
   );

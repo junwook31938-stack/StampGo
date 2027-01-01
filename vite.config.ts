@@ -9,7 +9,7 @@ export default defineConfig({
     port: 5173,
     open: false,
     watch: {
-      ignored: ['**/시안/**', '**/dist/**'],
+      ignored: ['**/시안/**', '**/에셋/**', '**/dist/**'],
     },
   },
 });

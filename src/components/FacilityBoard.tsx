@@ -22,6 +22,7 @@ import {
 } from '../data/guildRooms';
 import { GuildSceneRenderer } from '../engine/GuildSceneRenderer';
 import { computeStaffBuffs } from '../engine/readinessSeal';
+import { useAvatarStudioStore } from '../store/useAvatarStudioStore';
 import { useGameStore } from '../store/useGameStore';
 import type { FacilityTarget, GuildRoomState, Mercenary, StaffRole } from '../types/game';
 import { getNpcSpriteUrl } from '../utils/assetUrls';
@@ -116,12 +117,24 @@ export function FacilityBoard() {
             return;
           }
         }
-        const popW = 280;
-        const popH = 260;
-        const x = Math.min(window.innerWidth - popW - 14, Math.max(14, clientX));
-        const y = Math.min(window.innerHeight - popH - 90, Math.max(70, clientY));
+        const rect = hostEl.getBoundingClientRect();
+        const popW = 288;
+        const popH = 290;
+        const relX = clientX - rect.left;
+        const relY = clientY - rect.top;
+        const x = Math.min(Math.max(12, rect.width - popW - 12), Math.max(12, relX - popW * 0.4));
+        const y = Math.min(Math.max(12, rect.height - popH - 12), Math.max(12, relY - 24));
         setPopover({ roomId, x, y });
         setContextMenu(null);
+      },
+      onMercClick: (mercId) => {
+        setSelectedMercId((cur) => (cur === mercId ? null : mercId));
+      },
+      onMercDropToRoom: (mercId, roomId) => {
+        const targetRoom = roomsRef.current.find((r) => r.id === roomId);
+        const fTarget = targetRoom ? roomToFacilityTarget(targetRoom) : null;
+        if (fTarget) assignRef.current(mercId, fTarget);
+        else if (targetRoom?.type === 'forge') setModal('forge');
       },
     });
     rendererRef.current = renderer;
@@ -142,10 +155,16 @@ export function FacilityBoard() {
   const assignRef = useRef(assignMercenaryFacility);
   assignRef.current = assignMercenaryFacility;
 
-  // 상태 변경 시 캔버스 동기화
+  // 상태 변경 시 캔버스 동기화 (외형 스튜디오 변경 시 액터 즉시 재조립)
+  const avatarStudioVer = useAvatarStudioStore((s) => s.globalAnchors);
+  const avatarMercVer = useAvatarStudioStore((s) => s.mercOverrides);
   useEffect(() => {
-    rendererRef.current?.updateState(guildRooms, roster, relationships);
+    rendererRef.current?.updateState(guildRooms, roster, relationships, false);
   }, [guildRooms, roster, relationships]);
+
+  useEffect(() => {
+    rendererRef.current?.updateState(guildRooms, roster, relationships, true);
+  }, [avatarStudioVer, avatarMercVer]);
 
   // 대형 모달 열림 시 캔버스 틱 일시정지
   useEffect(() => {
@@ -207,11 +226,11 @@ export function FacilityBoard() {
   };
 
   return (
-    <div className="relative flex h-[calc(100dvh-96px)] w-full flex-col gap-2 overflow-hidden">
+    <div className="relative flex h-full min-h-[520px] w-full flex-col gap-2 overflow-hidden">
       {/* 상단 미니 상태 바 */}
       <div className="wood-frame flex shrink-0 flex-wrap items-center justify-between gap-2 rounded-xl px-3.5 py-1.5 text-[11px]">
         <div className="flex flex-wrap items-center gap-2 font-bold text-amber-100">
-          <span>🏰 <strong>개미굴 길드 하우스</strong> (휠 줌 · 드래그 팬 · 방 클릭 증축/업그레이드)</span>
+          <span>🏰 <strong>개미굴 길드 하우스</strong> (빈 곳 드래그: 화면 이동 · 캐릭터 드래그: 방 이동 · 휠: 줌)</span>
           <span className="rounded bg-[#24160d] px-2 py-0.5 text-amber-300">
             정원 {roster.length}/{roomBuffs.maxRosterCap}
           </span>
@@ -249,10 +268,10 @@ export function FacilityBoard() {
           </div>
         )}
 
-        {/* 방 클릭 팝오버 */}
-        {activeRoom && (
+        {/* 방 클릭 팝오버 (캔버스 컨테이너 상대 좌표 + 경계 클램핑) */}
+        {activeRoom && popover && (
           <div
-            style={{ left: Math.max(12, Math.min(popover!.x - 60, 880)), top: 16 }}
+            style={{ left: popover.x, top: popover.y }}
             className="wood-frame absolute z-30 w-72 rounded-2xl p-3 text-xs shadow-2xl"
           >
             <div className="flex items-start justify-between gap-2 border-b border-amber-900/60 pb-2">
@@ -486,14 +505,7 @@ export function FacilityBoard() {
                 }`}
               >
                 <CharacterAvatar
-                  id={m.id}
-                  raceId={m.raceId}
-                  classId={m.classId}
-                  name={m.name}
-                  personality={m.personality}
-                  fatigue={m.fatigue}
-                  injury={m.injury}
-                  facility={m.facility}
+                  merc={m}
                   size="xs"
                   shape="circle"
                 />

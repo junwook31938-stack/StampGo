@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Lock, Sparkles, UserPlus, X } from 'lucide-react';
 import { CLASSES } from '../data/classes';
 import { RACES } from '../data/races';
@@ -47,11 +47,26 @@ export function ScoutMarketModal() {
   const [subTab, setSubTab] = useState<'scout' | 'blackmarket'>('scout');
   const [hiredStampId, setHiredStampId] = useState<string | null>(null);
 
+  useEffect(() => {
+    if (modal !== 'scout') return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setModal('none');
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [modal, setModal]);
+
   if (modal !== 'scout') return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4">
-      <div className="wood-frame flex max-h-[88dvh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl">
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4"
+      onClick={() => setModal('none')}
+    >
+      <div
+        className="wood-frame flex max-h-[88dvh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl"
+        onClick={(e) => e.stopPropagation()}
+      >
         <div className="flex items-center justify-between border-b-2 border-[#0b0806] bg-[#2a1d15] px-5 py-3.5">
           <div className="flex items-center gap-2">
             <UserPlus className="h-5 w-5 text-amber-400" />
@@ -113,9 +128,7 @@ export function ScoutMarketModal() {
                       <div className="space-y-2">
                         <div className="flex items-center gap-2.5">
                           <CharacterAvatar
-                            raceId={cand.raceId}
-                            classId={cand.classId}
-                            name={cand.name}
+                            merc={cand}
                             size="sm"
                             shape="circle"
                           />
@@ -128,6 +141,22 @@ export function ScoutMarketModal() {
                         </div>
 
                         <p className="text-xs italic text-stone-700">“{cand.epithet}”</p>
+
+                        {/* 핵심 전투 4스탯 미니 배지 */}
+                        <div className="grid grid-cols-4 gap-1 text-center font-mono text-[10px] font-black">
+                          <div className="rounded border border-[#bfa170] bg-[#f7ecd5] py-0.5 text-rose-800">
+                            STR {cand.stats.str}
+                          </div>
+                          <div className="rounded border border-[#bfa170] bg-[#f7ecd5] py-0.5 text-emerald-800">
+                            AGI {cand.stats.agi}
+                          </div>
+                          <div className="rounded border border-[#bfa170] bg-[#f7ecd5] py-0.5 text-sky-800">
+                            INT {cand.stats.int}
+                          </div>
+                          <div className="rounded border border-[#bfa170] bg-[#f7ecd5] py-0.5 text-amber-900">
+                            VIT {cand.stats.vit}
+                          </div>
+                        </div>
 
                         {/* 3~4슬롯 성격 태그 */}
                         <div className="flex flex-wrap gap-1 text-[10px] font-black">

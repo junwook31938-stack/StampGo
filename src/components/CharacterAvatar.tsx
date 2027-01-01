@@ -1,31 +1,30 @@
-import type {
-  ClassId,
-  MercAppearance,
-  MercenaryPersonality,
-  RaceId,
-} from '../types/game';
-import { SdAvatar } from './SdAvatar';
+import type { Mercenary } from '../types/game';
+import { SdAvatar, type SdAvatarProps } from './SdAvatar';
 
-interface CharacterAvatarProps {
-  raceId: RaceId;
-  classId: ClassId;
-  name: string;
-  id?: string;
-  personality?: MercenaryPersonality;
-  fatigue?: number;
-  injury?: number;
-  facility?: 'idle' | 'training' | 'clinic' | 'lounge';
-  appearance?: MercAppearance;
-  size?: 'xs' | 'sm' | 'md' | 'lg' | 'xl';
-  shape?: 'square' | 'circle';
-  grayscale?: boolean;
-  chemiMode?: boolean;
-}
+/** 외형 레시피에 영향을 주는 용병 필드 전체 */
+type MercLook = Pick<Mercenary, 'id' | 'name' | 'raceId' | 'classId'> &
+  Partial<Pick<Mercenary, 'personality' | 'fatigue' | 'injury' | 'facility'>>;
+
+type CharacterAvatarProps = Pick<SdAvatarProps, 'size' | 'shape' | 'framing' | 'grayscale' | 'chemiMode'> & {
+  merc: MercLook;
+};
 
 /**
- * 전역 공용 아바타 래퍼 — 1차 에셋(20종) 연동으로 현실 비율/임시 SVG 대신
- * 6단 모듈형 B급 SD 아바타(<SdAvatar/>)로 일괄 통일.
+ * 용병 아바타 공용 래퍼. 필드를 하나씩 넘기면 빠뜨린 id·성격 때문에 화면마다 얼굴이 달라지므로
+ * 용병 객체를 통째로 받는다.
  */
-export function CharacterAvatar(props: CharacterAvatarProps) {
-  return <SdAvatar {...props} />;
+export function CharacterAvatar({ merc, ...view }: CharacterAvatarProps) {
+  return (
+    <SdAvatar
+      id={merc.id}
+      name={merc.name}
+      raceId={merc.raceId}
+      classId={merc.classId}
+      personality={merc.personality}
+      fatigue={merc.fatigue}
+      injury={merc.injury}
+      facility={merc.facility}
+      {...view}
+    />
+  );
 }

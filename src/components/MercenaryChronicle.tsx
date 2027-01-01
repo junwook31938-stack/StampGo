@@ -20,6 +20,14 @@ export function MercenaryChronicle() {
     useGameStore();
 
   const [hoveredTooltip, setHoveredTooltip] = useState<{ title: string; desc: string } | null>(null);
+  const [sortBy, setSortBy] = useState<'default' | 'level' | 'kills' | 'fatigue'>('default');
+
+  const sortedRoster = [...roster].sort((a, b) => {
+    if (sortBy === 'level') return b.level - a.level;
+    if (sortBy === 'kills') return b.kills - a.kills;
+    if (sortBy === 'fatigue') return a.fatigue - b.fatigue;
+    return 0;
+  });
 
   const merc = roster.find((m) => m.id === selectedRosterMercId) ?? roster[0];
   const race = RACES[merc.raceId];
@@ -48,9 +56,7 @@ export function MercenaryChronicle() {
               <div className="relative flex flex-col items-center">
                 <Crown className="-mb-1.5 z-10 h-5 w-5 fill-amber-400 text-[#160d07]" />
                 <CharacterAvatar
-                  raceId={merc.raceId}
-                  classId={merc.classId}
-                  name={merc.name}
+                  merc={merc}
                   size="lg"
                 />
                 <div className="ribbon-banner -mt-2 z-10 flex items-center gap-0.5 rounded-md px-2 py-0.5">
@@ -167,15 +173,21 @@ export function MercenaryChronicle() {
                 })}
               </div>
 
-              {/* 호버 효과 툴팁 박스 */}
-              {hoveredTooltip && (
-                <div className="mt-2 rounded-lg border-2 border-[#160d07] bg-[#21150d] px-2.5 py-1.5 text-[11px] text-amber-100 shadow-lg">
-                  <div className="font-black text-amber-300">{hoveredTooltip.title}</div>
-                  <div className="mt-0.5 text-[10px] leading-snug text-stone-200">
-                    {hoveredTooltip.desc}
+              {/* 고정 높이 호버 효과 안내 박스 (CLS 방지) */}
+              <div className="mt-2 min-h-[46px] rounded-lg border-2 border-[#160d07] bg-[#21150d] px-2.5 py-1.5 text-[11px] text-amber-100 shadow-lg">
+                {hoveredTooltip ? (
+                  <>
+                    <div className="font-black text-amber-300">{hoveredTooltip.title}</div>
+                    <div className="mt-0.5 text-[10px] leading-snug text-stone-200">
+                      {hoveredTooltip.desc}
+                    </div>
+                  </>
+                ) : (
+                  <div className="flex h-full items-center text-[10px] text-stone-400">
+                    위 성격 · 특성 배지에 마우스를 올리면 상세 효과가 여기에 표시됩니다.
                   </div>
-                </div>
-              )}
+                )}
+              </div>
             </div>
 
             {/* 8대 스탯 2열×4행 컴팩트 그리드 (전투 4종 / 운영·유틸 4종 구분) */}
@@ -333,9 +345,7 @@ export function MercenaryChronicle() {
                       <div key={rel.id} className="flex items-center gap-2">
                         <div className="relative">
                           <CharacterAvatar
-                            raceId={other.raceId}
-                            classId={other.classId}
-                            name={other.name}
+                            merc={other}
                             size="sm"
                             shape="circle"
                           />
@@ -394,7 +404,7 @@ export function MercenaryChronicle() {
           {/* 하단: 두루마리 턴별 연대기 타임라인 */}
           <div className="parchment-board flex-1 rounded-xl p-4">
             <h3 className="mb-3 text-xs font-black text-[#5c3e1e]">개인 연대기 두루마리</h3>
-            <div className="max-h-[260px] space-y-2.5 overflow-y-auto pr-1">
+            <div className="max-h-[380px] space-y-2.5 overflow-y-auto pr-1">
               {merc.chronicle.length === 0 ? (
                 <div className="py-8 text-center text-xs text-stone-600">기록된 서사가 없습니다.</div>
               ) : (
@@ -415,29 +425,59 @@ export function MercenaryChronicle() {
         </section>
       </div>
 
-      {/* 하단 로스터 전환 스트립 */}
-      <div className="wood-frame flex gap-2 overflow-x-auto rounded-2xl p-2.5">
-        {roster.map((m) => {
-          const active = m.id === merc.id;
-          return (
-            <button
-              key={m.id}
-              type="button"
-              onClick={() => selectRosterMerc(m.id)}
-              className={`flex min-h-[52px] shrink-0 items-center gap-2 rounded-xl border-2 px-3 py-1.5 transition ${
-                active
-                  ? 'border-amber-300 bg-[#f4e4c1] text-[#23150b]'
-                  : 'border-[#160d07] bg-[#2a1d14] text-stone-300 hover:bg-[#3a281c]'
-              }`}
-            >
-              <CharacterAvatar raceId={m.raceId} classId={m.classId} name={m.name} size="xs" />
-              <div className="text-left">
-                <div className="text-xs font-black">{m.name}</div>
-                <div className="text-[10px] opacity-75">Lv.{m.level}</div>
-              </div>
-            </button>
-          );
-        })}
+      {/* 하단 로스터 정렬 및 전환 스트립 */}
+      <div className="wood-frame flex flex-col gap-2 rounded-2xl p-2.5">
+        <div className="flex flex-wrap items-center justify-between gap-2 px-1">
+          <span className="text-[11px] font-black text-amber-200">
+            용병 로스터 ({roster.length}명)
+          </span>
+          <div className="flex items-center gap-1.5">
+            {(
+              [
+                { id: 'default', label: '기본순' },
+                { id: 'level', label: '레벨순' },
+                { id: 'kills', label: '처치순' },
+                { id: 'fatigue', label: '피로낮은순' },
+              ] as const
+            ).map((opt) => (
+              <button
+                key={opt.id}
+                type="button"
+                onClick={() => setSortBy(opt.id)}
+                className={`rounded-lg border px-2 py-0.5 text-[10px] font-black transition ${
+                  sortBy === opt.id
+                    ? 'border-amber-300 bg-amber-400 text-[#160d07]'
+                    : 'border-[#160d07] bg-[#2a1d14] text-stone-300 hover:bg-[#3a281c]'
+                }`}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
+        </div>
+        <div className="flex gap-2 overflow-x-auto">
+          {sortedRoster.map((m) => {
+            const active = m.id === merc.id;
+            return (
+              <button
+                key={m.id}
+                type="button"
+                onClick={() => selectRosterMerc(m.id)}
+                className={`flex min-h-[52px] shrink-0 items-center gap-2 rounded-xl border-2 px-3 py-1.5 transition ${
+                  active
+                    ? 'border-amber-300 bg-[#f4e4c1] text-[#23150b]'
+                    : 'border-[#160d07] bg-[#2a1d14] text-stone-300 hover:bg-[#3a281c]'
+                }`}
+              >
+                <CharacterAvatar merc={m} size="xs" />
+                <div className="text-left">
+                  <div className="text-xs font-black">{m.name}</div>
+                  <div className="text-[10px] opacity-75">Lv.{m.level}</div>
+                </div>
+              </button>
+            );
+          })}
+        </div>
       </div>
     </div>
   );

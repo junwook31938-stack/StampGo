@@ -322,6 +322,15 @@ export interface Contract {
   isBlind: boolean; // '?' 특수 의뢰
 }
 
+export interface ExpeditionMidEvent {
+  id: string;
+  triggerTurn: number; // 발생 지점 (1 ~ totalPhaseTurns - 1)
+  type: 'merchant' | 'ambush' | 'choice';
+  title: string;
+  description?: string;
+  resolved: boolean;
+}
+
 export interface Expedition {
   id: string;
   contract: Contract;
@@ -330,6 +339,8 @@ export interface Expedition {
   turnsRemaining: number;
   totalPhaseTurns: number;
   dispatchedTurn: number;
+  sealKind?: ReadinessSealKind;
+  midEvents?: ExpeditionMidEvent[];
 }
 
 export interface StaffSlotState {
@@ -399,4 +410,14 @@ export interface WorldEventForecast {
   description: string;
   terrainId: TerrainId;
   turnsUntil: number;
+}
+
+export interface UpcomingWorldEvent {
+  id: string;
+  tag: '기근' | '마물' | '한파' | '축제' | '전쟁';
+  title: string;
+  description: string;
+  status: 'upcoming' | 'active';
+  turnsLeft: number; // upcoming이면 N턴 후 발생, active면 N턴 지속
+  iconKind: 'plague' | 'war' | 'blizzard' | 'festival' | 'monster';
 }
