@@ -5,8 +5,8 @@
 
 ## 0. 먼저 알아야 할 것
 
-1. Claude가 한 작업은 커밋 `7a21858` 바로 다음 커밋에 모두 들어 있고, 브랜치 이름은 `feat/stage-1`이다.
-   - 바뀐 내용 보기: `git diff 7a21858 feat/stage-1`
+1. Claude가 한 작업은 커밋 `7a21858` 다음 커밋부터 들어 있고, 브랜치 이름은 `claude/project-thread-ug2iys`이다.
+   - 바뀐 내용 보기: `git diff 7a21858 claude/project-thread-ug2iys`
    - 커밋하지 않은 변경이 있을 수 있으니 `git checkout .`, `git reset --hard`, `git clean`을 쓰기 전에 `git status`를 확인한다.
 2. **`main`에 푸시하면 공개 사이트에 자동 배포된다** (`.github/workflows/deploy.yml`, GitHub Pages). 커밋·푸시·배포는 사용자가 요청했을 때만 한다.
 3. 아래 "2. 사용자가 정한 것"과 "3. 없앤 것"은 되돌리거나 다시 만들지 않는다.
