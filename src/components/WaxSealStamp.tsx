@@ -18,6 +18,10 @@ const DEFAULT_ROTATE: Record<StampId, number> = {
   reject: -2.5,
   expired: 2.5,
   claimed: -2.2,
+  victory: -8,
+  defeat: -7,
+  invasion: -5,
+  veteran: -6,
 };
 
 /**

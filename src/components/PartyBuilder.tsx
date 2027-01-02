@@ -1,39 +1,63 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   Coins,
   Crown,
   HelpCircle,
+  RotateCcw,
   Scale,
   Send,
   Shield,
   ShieldAlert,
   Star,
   Users,
+  X,
   Zap,
 } from 'lucide-react';
 import { CLASSES } from '../data/classes';
 import { TERRAINS } from '../data/terrains';
 import { WEAPONS } from '../data/weapons';
 import { computeMercenaryPower, computeStaffBuffs, evaluateReadinessSeal } from '../engine/readinessSeal';
-import { effectiveStaffSlotsForParty, sealFromWinRate } from '../engine/battleSetup';
-import { hasForcedMarchMembers } from '../rules/fatigue';
-import { specOf } from '../rules/forces';
+import {
+  effectiveStaffSlotsForParty,
+  forecastBattleDetailed,
+  sealFromWinRate,
+  type BattleForecast,
+} from '../engine/battleSetup';
+import { getFatigueTier, hasForcedMarchMembers } from '../rules/fatigue';
+import { FORCE_TUNING, HUNT_TEXT, groupName, specOf } from '../rules/forces';
 import { MERC_UNAVAILABLE_LABELS, isMercAvailableForSortie } from '../rules/guildRooms';
 import { computeIntelLevel, isHiddenRevealed } from '../rules/intel';
 import { OBJECTIVE_META, computeGrudgeBonusPct } from '../rules/objectives';
 import { PERKS, perkEntriesOf } from '../rules/perks';
 import { clueGainForContract, isStageBossUnlocked } from '../rules/raid';
 import { REWARD_THEMES } from '../rules/rewards';
+import {
+  ALLY_DEPLOY_MAX_COL,
+  ENEMY_DEPLOY_MIN_COL,
+  FODDER_ENEMY_SPRITES,
+  PATTERN_META,
+  SIDE_COLS,
+  SIDE_ROWS,
+  TACTICAL_TUNING,
+  TERRAIN_BOARD_RULES,
+  autoPlacePartyOnGrid,
+  basicPatternFor,
+  boardPreviewSeed,
+  expandPatternCells,
+  generateTacticalBoard,
+  skillPatternFor,
+} from '../rules/tacticalGrid';
 import { computeWorldEventModifiers } from '../rules/worldEvents';
 import { useDevModeStore } from '../store/useDevModeStore';
 import { useGameStore } from '../store/useGameStore';
-import type { Mercenary, ReadinessSealKind, RelationType } from '../types/game';
-import { getEnemySpriteUrl, getSealUrl, getTerrainIconUrl } from '../utils/assetUrls';
-import { useBattleForecast } from '../utils/useBattleForecast';
+import type { ForceGroup, Mercenary, ReadinessSealKind, RelationType } from '../types/game';
+import { getEnemySpriteUrl, getNpcSpriteUrl, getSealUrl, getTerrainIconUrl } from '../utils/assetUrls';
+import { playPaperFlip, playStampThud, playWoodClack } from '../utils/soundFx';
 import { CharacterAvatar } from './CharacterAvatar';
 import { EnemyIntelPanel } from './EnemyIntelPanel';
 import { ConditionBars, MercStatusCard, StanceBadge } from './MercStatusCard';
+import { PatternMiniGrid } from './PatternMiniGrid';
 import { PerkChip } from './PerkChip';
 import { WaxSealStamp } from './WaxSealStamp';
 
@@ -66,6 +90,10 @@ const RELATION_STYLE: Record<
     icon: '⚔',
   },
 };
+
+const ALLY_COL_LABELS = ['후열', '중열', '전열'] as const;
+const ENEMY_COL_LABELS = ['적 전열', '적 중열', '적 후열'] as const;
+const BOARD_ROW_LABELS = ['상', '중', '하'] as const;
 
 const SEAL_VISUAL: Record<
   ReadinessSealKind,
@@ -174,11 +202,15 @@ function PartyBuilderBoard() {
     contracts,
     selectedContractId,
     partyIds,
+    partyFormation,
     staffSlots,
     guildRooms,
     upcomingEvents,
     selectContract,
     togglePartyMember,
+    setPartyFormationCell,
+    setPartyFormation,
+    resetPartyFormation,
     equipWeapon,
     armory,
     dispatchExpedition,
@@ -186,11 +218,40 @@ function PartyBuilderBoard() {
   } = useGameStore();
 
   const [hoveredMercId, setHoveredMercId] = useState<string | null>(null);
+  const [hoveredBoardMercId, setHoveredBoardMercId] = useState<string | null>(null);
   const [hoveredRelationId, setHoveredRelationId] = useState<string | null>(null);
   const [editingWeaponMercId, setEditingWeaponMercId] = useState<string | null>(null);
+  const [selectedFormationMercId, setSelectedFormationMercId] = useState<string | null>(null);
+  const [selectedEnemyPreview, setSelectedEnemyPreview] = useState<{
+    key: string;
+    col: number;
+    row: number;
+    group: ForceGroup;
+  } | null>(null);
+  const [dragFormationMercId, setDragFormationMercId] = useState<string | null>(null);
+  const [dragOverCellKey, setDragOverCellKey] = useState<string | null>(null);
+  const [forecast, setForecast] = useState<BattleForecast | null>(null);
   const [dispatchStamped, setDispatchStamped] = useState(false);
+  const [dispatchOverlay, setDispatchOverlay] = useState<{
+    title: string;
+    subtitle: string;
+    forced?: boolean;
+  } | null>(null);
+  const [recentlyAddedId, setRecentlyAddedId] = useState<string | null>(null);
   const [forcedConfirmed, setForcedConfirmed] = useState(false);
   const [benchSort, setBenchSort] = useState<'default' | 'power' | 'level' | 'fatigue'>('default');
+
+  const recentlyAddedTimerRef = useRef<number | null>(null);
+  const dispatchFlipTimerRef = useRef<number | null>(null);
+  const dispatchDoneTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (recentlyAddedTimerRef.current !== null) window.clearTimeout(recentlyAddedTimerRef.current);
+      if (dispatchFlipTimerRef.current !== null) window.clearTimeout(dispatchFlipTimerRef.current);
+      if (dispatchDoneTimerRef.current !== null) window.clearTimeout(dispatchDoneTimerRef.current);
+    };
+  }, []);
 
   const showExactWinRate = useDevModeStore((s) => s.showExactWinRate);
 
@@ -251,17 +312,220 @@ function PartyBuilderBoard() {
   useEffect(() => {
     setHoveredMercId(null);
     setHoveredRelationId(null);
+    setSelectedFormationMercId(null);
+    setSelectedEnemyPreview(null);
     setForcedConfirmed(false);
   }, [partyIds, contract?.id]);
+
+  const previewTiles = useMemo(
+    () =>
+      generateTacticalBoard(
+        contract.terrainId,
+        contract.objective ?? 'annihilate',
+        boardPreviewSeed(contract)
+      ),
+    [contract.id, contract.terrainId, contract.objective]
+  );
+
+  const reservedObjectiveKeys = useMemo(() => {
+    const set = new Set<string>();
+    if (contract.objective === 'escort') {
+      set.add('0,1');
+    } else if (contract.objective === 'defend_gate') {
+      set.add('2,1');
+    }
+    return set;
+  }, [contract.objective]);
+
+  const effectiveFormation = useMemo(
+    () => autoPlacePartyOnGrid(partyMembers, previewTiles, partyFormation, reservedObjectiveKeys),
+    [partyMembers, previewTiles, partyFormation, reservedObjectiveKeys]
+  );
+
+  const formationKey = useMemo(
+    () =>
+      partyMembers
+        .map((m) => {
+          const pos = effectiveFormation[m.id];
+          return pos ? `${m.id}:${pos.col},${pos.row}` : `${m.id}:-`;
+        })
+        .join('|'),
+    [partyMembers, effectiveFormation]
+  );
+
+  const allyByCell = useMemo(() => {
+    const map = new Map<string, Mercenary>();
+    for (const m of partyMembers) {
+      const pos = effectiveFormation[m.id];
+      if (pos) map.set(`${pos.col},${pos.row}`, m);
+    }
+    return map;
+  }, [partyMembers, effectiveFormation]);
+
+  const activeAllyRelBadges = useMemo(() => {
+    const partySet = new Set(partyMembers.map((m) => m.id));
+    const map = new Map<string, Array<{ icon: string; title: string }>>();
+    const push = (id: string, badge: { icon: string; title: string }) => {
+      const arr = map.get(id) ?? [];
+      if (!arr.some((b) => b.icon === badge.icon && b.title === badge.title)) {
+        arr.push(badge);
+        map.set(id, arr);
+      }
+    };
+    for (const rel of relationships) {
+      if (!partySet.has(rel.sourceId) || !partySet.has(rel.targetId)) continue;
+      if (rel.type === 'lover') {
+        const b = { icon: '💖', title: '연인 · 필사엄호/협공' };
+        push(rel.sourceId, b);
+        push(rel.targetId, b);
+      } else if (rel.type === 'best_friend') {
+        const b = { icon: '⚡', title: '절친 · 협공' };
+        push(rel.sourceId, b);
+        push(rel.targetId, b);
+      } else if (rel.type === 'rival') {
+        const b = { icon: '😤', title: '앙숙 · 경쟁' };
+        push(rel.sourceId, b);
+        push(rel.targetId, b);
+      }
+    }
+    return map;
+  }, [partyMembers, relationships]);
+
+  const { guestPreviewByCell, allyReserveCount } = useMemo(() => {
+    const map = new Map<string, ForceGroup>();
+    const expanded: ForceGroup[] = [];
+    for (const g of contract.allies ?? []) {
+      if (!g.guest) continue;
+      const cnt = Math.max(1, Math.round(g.count));
+      for (let i = 0; i < cnt; i++) {
+        expanded.push({ ...g, count: 1 });
+      }
+    }
+    const rowOrder = [1, 0, 2];
+    const colOrder = [2, 1, 0];
+    let gi = 0;
+    for (const c of colOrder) {
+      for (const r of rowOrder) {
+        if (gi >= expanded.length) break;
+        const key = `${c},${r}`;
+        if (reservedObjectiveKeys.has(key) || allyByCell.has(key)) continue;
+        map.set(key, expanded[gi++]);
+      }
+    }
+    return {
+      guestPreviewByCell: map,
+      allyReserveCount: Math.max(0, expanded.length - gi),
+    };
+  }, [contract.allies, reservedObjectiveKeys, allyByCell]);
+
+  const { enemyPreviewByCell, enemyReserveCount } = useMemo(() => {
+    const map = new Map<string, { group: ForceGroup; hidden: boolean }>();
+    const used = new Set<string>();
+    const revealHidden = isHiddenRevealed(intelLevel);
+    const rowOrder = [1, 0, 2];
+
+    const place = (g: ForceGroup, hidden: boolean, colOrder: number[]): boolean => {
+      for (const c of colOrder) {
+        for (const r of rowOrder) {
+          const key = `${c},${r}`;
+          if (!used.has(key)) {
+            used.add(key);
+            map.set(key, { group: g, hidden });
+            return true;
+          }
+        }
+      }
+      return false;
+    };
+
+    const hiddenGroups: ForceGroup[] = [];
+    const revealedIndividuals: Array<{ group: ForceGroup; isBoss: boolean; colOrder: number[] }> = [];
+
+    for (const g of contract.enemies) {
+      const hidden = Boolean(g.hidden) && !revealHidden;
+      if (hidden) {
+        hiddenGroups.push(g);
+        continue;
+      }
+      const spec = specOf(g, 'enemy');
+      const isBoss = Boolean(spec?.boss);
+      const colOrder = isBoss
+        ? [4, 3, 5]
+        : spec?.healer || (spec?.range ?? 0) > 100 || spec?.flying
+        ? [5, 4, 3]
+        : [3, 4, 5];
+      const cnt = Math.max(1, Math.round(g.count));
+      for (let i = 0; i < cnt; i++) {
+        revealedIndividuals.push({ group: { ...g, count: 1 }, isBoss, colOrder });
+      }
+    }
+
+    // 보스 우선 배치
+    revealedIndividuals.sort((a, b) => Number(b.isBoss) - Number(a.isBoss));
+
+    const maxBoard = TACTICAL_TUNING.maxEnemyBoardUnits;
+    let placedVisible = 0;
+    for (const item of revealedIndividuals) {
+      if (placedVisible >= maxBoard) break;
+      if (place(item.group, false, item.colOrder)) {
+        placedVisible++;
+      }
+    }
+
+    for (const hg of hiddenGroups) {
+      place(hg, true, [5, 4, 3]);
+    }
+
+    return {
+      enemyPreviewByCell: map,
+      enemyReserveCount: Math.max(0, revealedIndividuals.length - placedVisible),
+    };
+  }, [contract.enemies, intelLevel]);
 
   const baseReadiness = useMemo(
     () => evaluateReadinessSeal(partyMembers, contract, relationships, staffBuffs),
     [partyMembers, contract, relationships, staffBuffs]
   );
-  const forecast = useBattleForecast(partyMembers, contract, relationships, staffBuffs, {
-    revealHidden: isHiddenRevealed(intelLevel),
-    extraEnemyMult: worldMods.enemyPowerMult,
-  });
+
+  // 편성 좌표(effectiveFormation)까지 반영해 실제 전투를 나눠 미리 돌린다
+  useEffect(() => {
+    setForecast(null);
+    if (partyMembers.length === 0) return;
+    const TOTAL_RUNS = 24;
+    const RUNS_PER_CHUNK = 2;
+    const revealHidden = isHiddenRevealed(intelLevel);
+    let runs = 0;
+    let wins = 0;
+    let deaths = 0;
+    let cancelled = false;
+    let timer = window.setTimeout(function chunk() {
+      if (cancelled) return;
+      const part = forecastBattleDetailed(
+        partyMembers,
+        contract,
+        relationships,
+        staffBuffs,
+        RUNS_PER_CHUNK,
+        revealHidden,
+        worldMods.enemyPowerMult,
+        effectiveFormation
+      );
+      runs += part.runs;
+      wins += part.wins;
+      deaths += part.avgDeaths * part.runs;
+      if (runs < TOTAL_RUNS) {
+        timer = window.setTimeout(chunk, 0);
+        return;
+      }
+      if (!cancelled) {
+        setForecast({ runs, winRate: Math.round((wins / runs) * 100), avgDeaths: deaths / runs });
+      }
+    }, 180);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [partyMembers, contract, relationships, staffBuffs, intelLevel, worldMods.enemyPowerMult, formationKey]);
 
   // 인장과 승률은 어림 공식 대신 실제 전투를 미리 돌린 결과를 쓴다
   const readiness = useMemo(() => {
@@ -340,7 +604,42 @@ function PartyBuilderBoard() {
     // 클릭으로 카드가 이동/언마운트될 때 onMouseLeave 미호출로 인한 호버 잔상 원천 차단
     setHoveredMercId(null);
     setHoveredRelationId(null);
+    const isRemoving = partyIds.includes(mercId);
+    const canAdd = !isRemoving && partyIds.length < contract.slots;
+    playWoodClack();
     togglePartyMember(mercId);
+    if (canAdd) {
+      setRecentlyAddedId(mercId);
+      if (recentlyAddedTimerRef.current !== null) {
+        window.clearTimeout(recentlyAddedTimerRef.current);
+      }
+      recentlyAddedTimerRef.current = window.setTimeout(() => {
+        setRecentlyAddedId(null);
+        recentlyAddedTimerRef.current = null;
+      }, 280);
+    }
+  };
+
+  const executeDispatch = (allowExhausted: boolean) => {
+    if (dispatchOverlay) return;
+    setPartyFormation(effectiveFormation);
+    setDispatchStamped(true);
+    playStampThud();
+    setDispatchOverlay({
+      title: allowExhausted ? '강행 출격 결재 완료!' : '출격 명령 결재 완료!',
+      subtitle: contract.title,
+      forced: allowExhausted,
+    });
+    dispatchFlipTimerRef.current = window.setTimeout(() => {
+      playPaperFlip();
+      dispatchFlipTimerRef.current = null;
+    }, 220);
+    dispatchDoneTimerRef.current = window.setTimeout(() => {
+      dispatchExpedition(forecast?.winRate, allowExhausted);
+      setDispatchOverlay(null);
+      setDispatchStamped(false);
+      dispatchDoneTimerRef.current = null;
+    }, 420);
   };
 
   const powerOf = (m: Mercenary) =>
@@ -354,6 +653,103 @@ function PartyBuilderBoard() {
   const adjustedRenown = Math.round(contract.rewardRenown * worldMods.renownMult);
   const adjustedFatigue = Math.round(sortieFatigue * worldMods.fatigueMult);
 
+  const patternTargetCells = (
+    pattern: ReturnType<typeof basicPatternFor>,
+    sourceIsAlly: boolean,
+    sourcePos: { col: number; row: number }
+  ): Set<string> => {
+    if (pattern === 'ally_heal') {
+      return new Set(expandPatternCells('cross_aoe', sourceIsAlly, sourcePos).map((p) => `${p.col},${p.row}`));
+    }
+    if (pattern === 'ally_row_buff') {
+      return new Set(expandPatternCells('row_pierce', sourceIsAlly, sourcePos).map((p) => `${p.col},${p.row}`));
+    }
+    const targetIsAlly = !sourceIsAlly;
+    const frontCol = targetIsAlly ? ALLY_DEPLOY_MAX_COL : ENEMY_DEPLOY_MIN_COL;
+    const midCol = targetIsAlly ? 1 : 4;
+    const backCol = targetIsAlly ? 0 : 5;
+    const anchor =
+      pattern === 'back_snipe'
+        ? { col: backCol, row: sourcePos.row }
+        : pattern === 'cross_aoe'
+        ? { col: midCol, row: sourcePos.row }
+        : pattern === 'all_enemies'
+        ? { col: midCol, row: 1 }
+        : { col: frontCol, row: sourcePos.row };
+    return new Set(expandPatternCells(pattern, targetIsAlly, anchor).map((p) => `${p.col},${p.row}`));
+  };
+
+  // 좌측 보드에서 호버/선택 중인 용병의 기본 공격 & 무기 스킬 범위 하이라이트
+  const activePreviewMercId = hoveredBoardMercId ?? selectedFormationMercId ?? hoveredMercId;
+  const activeMercHighlights = useMemo(() => {
+    const enemyHit = new Set<string>();
+    const allySupport = new Set<string>();
+    if (!activePreviewMercId) return { enemyHit, allySupport };
+    const merc = partyMembers.find((m) => m.id === activePreviewMercId);
+    const pos = merc ? effectiveFormation[merc.id] : undefined;
+    if (!merc || !pos) return { enemyHit, allySupport };
+    const cls = CLASSES[merc.classId];
+    const weapon = WEAPONS[merc.weaponId] ?? WEAPONS[cls.defaultWeaponId];
+    const patterns = [
+      basicPatternFor(merc.classId, weapon.style),
+      skillPatternFor(weapon.weaponSkill.motion),
+    ];
+    for (const pat of patterns) {
+      const cells = patternTargetCells(pat, true, pos);
+      const isSupport = pat === 'ally_heal' || pat === 'ally_row_buff';
+      for (const k of cells) {
+        if (isSupport) allySupport.add(k);
+        else enemyHit.add(k);
+      }
+    }
+    return { enemyHit, allySupport };
+  }, [activePreviewMercId, partyMembers, effectiveFormation]);
+
+  // 우측 적 타일 클릭 시 위협받는 좌측 아군 3×3 칸 하이라이트
+  const enemyThreatCells = useMemo(() => {
+    const set = new Set<string>();
+    if (!selectedEnemyPreview) return set;
+    const eSpec = specOf(selectedEnemyPreview.group, 'enemy');
+    if (!eSpec || eSpec.healer) return set;
+    const pat =
+      eSpec.hunt === 'backline' || eSpec.flying || eSpec.range > 100
+        ? 'back_snipe'
+        : basicPatternFor(eSpec.classId, eSpec.weapon, Boolean(eSpec.flying));
+    return patternTargetCells(pat, false, {
+      col: selectedEnemyPreview.col,
+      row: selectedEnemyPreview.row,
+    });
+  }, [selectedEnemyPreview]);
+
+  const fatiguePreviewOf = (m: Mercenary) => {
+    const cur = Math.round(m.fatigue);
+    const next = Math.min(100, Math.round(m.fatigue + adjustedFatigue));
+    const tier = getFatigueTier(cur);
+    const penaltyLabel =
+      tier.id === 'critical'
+        ? '한계! 강행 필요'
+        : tier.id === 'exhausted'
+        ? '탈진 -22%'
+        : tier.id === 'tired'
+        ? '지침 -10%'
+        : m.injury >= 60
+        ? '부상 -25%'
+        : m.injury >= 30
+        ? '부상 -12%'
+        : null;
+    const badgeCls =
+      tier.id === 'critical'
+        ? 'border-rose-800 bg-rose-700 text-white'
+        : tier.id === 'exhausted'
+        ? 'border-orange-800 bg-orange-200 text-orange-950'
+        : tier.id === 'tired'
+        ? 'border-amber-700 bg-amber-200 text-amber-950'
+        : m.injury >= 30
+        ? 'border-rose-700 bg-rose-100 text-rose-900'
+        : 'border-[#9a805b] bg-[#efe0bf] text-[#4d351d]';
+    return { cur, next, tier, penaltyLabel, badgeCls };
+  };
+
   return (
     <div className="mx-auto grid w-full max-w-[1880px] grid-cols-1 items-start gap-4 lg:grid-cols-[310px_minmax(380px,1fr)_minmax(0,1.55fr)] 2xl:grid-cols-[370px_minmax(430px,1.02fr)_minmax(0,1.68fr)]">
       {/* 1열: 원피스 수배서(WANTED) 포스터 게시판 */}
@@ -366,12 +762,13 @@ function PartyBuilderBoard() {
           <span className="text-xs text-stone-300">수배서 선택</span>
         </div>
 
-        <div className="grid grid-cols-1 gap-2.5 overflow-y-auto pr-0.5 2xl:grid-cols-2">
+        <div className="grid grid-cols-1 gap-3 overflow-y-auto px-1 pb-1 pt-2.5 pr-1 2xl:grid-cols-2">
           {contracts.map((c) => {
             const active = c.id === contract.id;
             const cTerrain = TERRAINS[c.terrainId];
             const isMidboss = c.kind === 'midboss';
             const isInvasion = c.kind === 'invasion';
+            const isRedPin = isMidboss || isInvasion;
             const visibleEnemies = c.enemies.filter((g) => !g.hidden);
             const hasHidden = c.enemies.some((g) => g.hidden);
             const totalVisible = visibleEnemies.reduce((sum, g) => sum + g.count, 0);
@@ -390,8 +787,11 @@ function PartyBuilderBoard() {
               <button
                 key={c.id}
                 type="button"
-                onClick={() => selectContract(c.id)}
-                className={`group flex w-full flex-col gap-1.5 rounded-xl border-[2.5px] p-2.5 text-left transition ${
+                onClick={() => {
+                  if (c.id !== contract.id) playPaperFlip();
+                  selectContract(c.id);
+                }}
+                className={`group relative overflow-visible flex w-full flex-col gap-1.5 rounded-xl border-[2.5px] p-2.5 pt-3.5 text-left transition ${
                   isMidboss || isInvasion ? '2xl:col-span-2' : ''
                 } ${
                   active
@@ -403,6 +803,22 @@ function PartyBuilderBoard() {
                     : 'border-[#6b4d2a] bg-[#ead7b0] text-[#23150b] hover:bg-[#f4e4c2]'
                 }`}
               >
+                {/* 대각선 마스킹 테이프 조각 */}
+                <span
+                  aria-hidden
+                  className="paper-tape pointer-events-none absolute -left-2 -top-1.5 z-10 h-2.5 w-9 -rotate-12"
+                />
+                {/* 상단 중앙 금속 압정 */}
+                <span
+                  aria-hidden
+                  className="pointer-events-none absolute -top-2 left-1/2 z-20 h-3.5 w-3.5 -translate-x-1/2 rounded-full border border-[#2a1c12]/70"
+                  style={{
+                    background: isRedPin
+                      ? 'radial-gradient(circle at 35% 30%, #ff8a8a 0%, #c22d2d 55%, #6e1414 100%)'
+                      : 'radial-gradient(circle at 35% 30%, #ffe699 0%, #d49a2a 55%, #7a520e 100%)',
+                    boxShadow: '0 2px 3px rgba(0,0,0,0.45)',
+                  }}
+                />
                 {/* 상단 WANTED 헤더 */}
                 <div
                   className={`rounded px-2 py-0.5 text-center font-serif text-xs font-black tracking-[0.2em] ${
@@ -515,6 +931,11 @@ function PartyBuilderBoard() {
           {dispatchStamped && (
             <div className="pointer-events-none absolute right-2 top-2 z-30">
               <WaxSealStamp stampId="dispatch" size={116} />
+            </div>
+          )}
+          {!dispatchStamped && contract.kind === 'invasion' && (
+            <div className="pointer-events-none absolute right-2.5 top-2 z-20">
+              <WaxSealStamp stampId="invasion" size={92} className="mix-blend-multiply opacity-95" />
             </div>
           )}
 
@@ -694,17 +1115,11 @@ function PartyBuilderBoard() {
 
         <button
           type="button"
-          onClick={() => {
-            if (dispatchStamped) return;
-            setDispatchStamped(true);
-            window.setTimeout(() => {
-              dispatchExpedition(forecast?.winRate, forcedMercs.length > 0 && forcedConfirmed);
-              setDispatchStamped(false);
-            }, 220);
-          }}
+          onClick={() => executeDispatch(forcedMercs.length > 0 && forcedConfirmed)}
           disabled={
             partyMembers.length === 0 ||
             forecasting ||
+            Boolean(dispatchOverlay) ||
             (forcedMercs.length > 0 && !forcedConfirmed)
           }
           className="brass-btn sticky bottom-3 z-20 flex min-h-[54px] w-full items-center justify-center gap-2 rounded-2xl text-lg font-black tracking-wider disabled:opacity-40"
@@ -826,12 +1241,15 @@ function PartyBuilderBoard() {
                 return (
                   <div
                     key={`slot_${idx}`}
-                    className={`flex min-h-40 flex-col items-center justify-center rounded-xl border-2 border-dashed border-[#8a6d45] bg-[#e4d2ad]/50 text-sm font-black text-[#7d623e] transition-all duration-150 ${
+                    className={`relative flex min-h-40 flex-col items-center justify-between rounded-xl border-2 border-dashed border-[#8a6d45] bg-[#e4d2ad]/50 p-1.5 text-sm font-black text-[#7d623e] transition-all duration-150 ${
                       hasAnyHover ? 'opacity-45' : 'opacity-100'
                     }`}
                   >
-                    <span className="text-3xl opacity-50">+</span>
-                    <span>{idx + 1}번 자리</span>
+                    <div className="flex flex-1 flex-col items-center justify-center">
+                      <span className="text-3xl opacity-50">+</span>
+                      <span>{idx + 1}번 자리</span>
+                    </div>
+                    <div aria-hidden className="wood-standee-socket mt-1 h-2.5 w-full rounded-sm opacity-70" />
                   </div>
                 );
               }
@@ -884,10 +1302,13 @@ function PartyBuilderBoard() {
                     className="flex flex-col items-center"
                     title="클릭하여 출격 파티에서 제외"
                   >
-                    <CharacterAvatar
-                      merc={merc}
-                      size="md"
-                    />
+                    <div className={recentlyAddedId === merc.id ? 'animate-standee-drop' : ''}>
+                      <CharacterAvatar
+                        merc={merc}
+                        size="md"
+                        pose={recentlyAddedId === merc.id ? 'action' : 'idle'}
+                      />
+                    </div>
                     <div className="mt-1 text-sm font-black text-[#23150b]">
                       {merc.name}{' '}
                       <span className="text-xs font-bold text-stone-600">Lv.{merc.level}</span>
@@ -905,6 +1326,21 @@ function PartyBuilderBoard() {
                       ) : null;
                     })()}
                     <ConditionBars merc={merc} />
+                    {(() => {
+                      const fp = fatiguePreviewOf(merc);
+                      return (
+                        <div className="flex flex-wrap items-center justify-center gap-1 text-[10px] font-black">
+                          <span className={`rounded border px-1.5 py-0.5 ${fp.badgeCls}`}>
+                            피로 {fp.cur}% → {fp.next}%
+                          </span>
+                          {fp.penaltyLabel && (
+                            <span className={`rounded border px-1.5 py-0.5 ${fp.badgeCls}`}>
+                              {fp.penaltyLabel}
+                            </span>
+                          )}
+                        </div>
+                      );
+                    })()}
                     {perkEntriesOf(merc).map((e) => (
                       <PerkChip key={e.id} id={e.id} level={e.level} fromWeapon={e.fromWeapon} />
                     ))}
@@ -916,9 +1352,10 @@ function PartyBuilderBoard() {
                       setEditingWeaponMercId((cur) => (cur === merc.id ? null : merc.id))
                     }
                     title={`${weapon.name} — 스킬: ${weapon.weaponSkill.name} (${weapon.weaponSkill.cooldown}s · ${weapon.weaponSkill.statusTagLabel})`}
-                    className="mt-1.5 w-full truncate rounded border border-[#8c6b3d] bg-[#e2cda3] px-1.5 py-0.5 text-xs font-bold text-[#3a2513] hover:bg-[#d8be8a]"
+                    className="mt-1.5 flex w-full flex-col items-center gap-0.5 rounded border border-[#8c6b3d] bg-[#e2cda3] px-1.5 py-1 text-xs font-bold text-[#3a2513] hover:bg-[#d8be8a]"
                   >
-                    ✦ {weapon.weaponSkill.name}
+                    <span className="max-w-full truncate">✦ {weapon.weaponSkill.name}</span>
+                    <PatternMiniGrid pattern={skillPatternFor(weapon.weaponSkill.motion)} size="xs" showLabel />
                   </button>
                   {editingWeaponMercId === merc.id && (
                     <select
@@ -936,10 +1373,496 @@ function PartyBuilderBoard() {
                       ))}
                     </select>
                   )}
+                  {/* 원목 스탠디 받침대 홈 */}
+                  <div aria-hidden className="wood-standee-socket mt-1.5 h-2.5 w-full rounded-sm" />
                 </div>
               );
             })}
           </div>
+
+          {/* 유니콘 오버로드식 3×3 아군 진영 vs 3×3 적 진영 전술 배치판 */}
+          {(() => {
+            const terrainRule = TERRAIN_BOARD_RULES[contract.terrainId];
+            return (
+              <div className="rounded-xl border-2 border-[#8c6b3d] bg-[#f7ecd5] p-3 shadow-inner">
+                {/* 1줄 전장 지형 전술 규칙 배너 + 자동 추천 배치 */}
+                <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#b79867] bg-[#efe0bf] px-2.5 py-1.5">
+                  <div className="flex flex-wrap items-center gap-2 text-xs">
+                    <span className="inline-flex items-center gap-1 rounded bg-[#2a1c12] px-2 py-0.5 font-black text-amber-200">
+                      <span aria-hidden>{terrainRule.icon}</span>
+                      {terrainRule.title}
+                    </span>
+                    <span className="font-bold text-[#3a2513]">{terrainRule.summary}</span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      resetPartyFormation();
+                      setSelectedFormationMercId(null);
+                      playWoodClack();
+                    }}
+                    className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-[#7c5a32] bg-[#fff5db] px-2.5 py-1 text-xs font-black text-[#2a1c12] shadow-sm hover:bg-[#f2dfb3]"
+                  >
+                    <RotateCcw className="h-3.5 w-3.5" />
+                    자동 추천 배치
+                  </button>
+                </div>
+
+                {/* 좌측 3×3 아군 진영 — VS — 우측 3×3 적 진영 */}
+                <div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2 sm:gap-3">
+                  {/* 아군 3×3 진영 */}
+                  <div className="flex flex-col gap-1.5">
+                    <div className="flex items-center justify-between gap-2 px-0.5 text-[11px] font-black text-emerald-950">
+                      <span>아군 진영 (3×3)</span>
+                      {allyReserveCount > 0 && (
+                        <span className="rounded-full border border-emerald-700 bg-emerald-700 px-2 py-0.5 text-[10px] font-black text-emerald-50 shadow-sm">
+                          +{allyReserveCount}기 대기
+                        </span>
+                      )}
+                    </div>
+                    <div className="grid grid-cols-3 gap-1.5 text-center text-[11px] font-black">
+                      {ALLY_COL_LABELS.map((label, c) => (
+                        <div
+                          key={`ally_col_${c}`}
+                          className="rounded-md border border-emerald-700/40 bg-emerald-100/90 py-1 text-emerald-950"
+                        >
+                          {label}
+                        </div>
+                      ))}
+                    </div>
+
+                    <div className="grid grid-cols-3 gap-1.5">
+                      {Array.from({ length: SIDE_ROWS }).map((_, r) =>
+                        Array.from({ length: SIDE_COLS }).map((__, c) => {
+                          const key = `${c},${r}`;
+                          const isEscortObjective = contract.objective === 'escort' && c === 0 && r === 1;
+                          const isGateObjective = contract.objective === 'defend_gate' && c === 2 && r === 1;
+                          const isObjectiveCell = isEscortObjective || isGateObjective;
+                          const allyMerc = allyByCell.get(key);
+                          const guestGroup = !allyMerc ? guestPreviewByCell.get(key) : undefined;
+                          const canDropHere = !isObjectiveCell;
+                          const isSelected = Boolean(allyMerc && selectedFormationMercId === allyMerc.id);
+                          const isDragOver = dragOverCellKey === key && canDropHere;
+                          const isEnemyThreat = enemyThreatCells.has(key);
+                          const isAllySupport = activeMercHighlights.allySupport.has(key);
+
+                          const handleCellClick = () => {
+                            if (!canDropHere) return;
+                            if (selectedFormationMercId) {
+                              if (allyMerc && allyMerc.id === selectedFormationMercId) {
+                                setSelectedFormationMercId(null);
+                                return;
+                              }
+                              setPartyFormationCell(selectedFormationMercId, { col: c, row: r });
+                              setSelectedFormationMercId(null);
+                              playWoodClack();
+                              return;
+                            }
+                            if (allyMerc) {
+                              setSelectedFormationMercId(allyMerc.id);
+                              playWoodClack();
+                            }
+                          };
+
+                          return (
+                            <div
+                              key={key}
+                              title={`${ALLY_COL_LABELS[c]}·${BOARD_ROW_LABELS[r]}`}
+                              onClick={handleCellClick}
+                              onMouseEnter={() => {
+                                if (allyMerc) setHoveredBoardMercId(allyMerc.id);
+                              }}
+                              onMouseLeave={() => {
+                                if (allyMerc) {
+                                  setHoveredBoardMercId((cur) => (cur === allyMerc.id ? null : cur));
+                                }
+                              }}
+                              onDragOver={(e) => {
+                                if (!canDropHere || !dragFormationMercId) return;
+                                e.preventDefault();
+                                if (dragOverCellKey !== key) setDragOverCellKey(key);
+                              }}
+                              onDragLeave={() => {
+                                if (dragOverCellKey === key) setDragOverCellKey(null);
+                              }}
+                              onDrop={(e) => {
+                                if (!canDropHere) return;
+                                e.preventDefault();
+                                const mercId = e.dataTransfer.getData('text/plain') || dragFormationMercId;
+                                setDragOverCellKey(null);
+                                setDragFormationMercId(null);
+                                if (!mercId) return;
+                                setPartyFormationCell(mercId, { col: c, row: r });
+                                setSelectedFormationMercId(null);
+                                playWoodClack();
+                              }}
+                              className={`relative flex min-h-[78px] flex-col items-center justify-center rounded-lg border-2 p-1 text-xs font-black transition ${
+                                isSelected
+                                  ? 'z-10 border-amber-500 bg-[#fff5db] ring-2 ring-amber-400 shadow-md'
+                                  : isDragOver
+                                  ? 'border-emerald-600 bg-emerald-50 ring-2 ring-emerald-400'
+                                  : isEnemyThreat
+                                  ? 'border-rose-500 bg-rose-200/60 ring-2 ring-rose-500'
+                                  : isAllySupport
+                                  ? 'border-emerald-500 bg-emerald-200/60 ring-2 ring-emerald-500'
+                                  : canDropHere
+                                  ? 'cursor-pointer border-emerald-700/40 bg-[#f1e5c8] hover:border-amber-600 hover:bg-[#faf0d7]'
+                                  : 'border-[#8a7658] bg-[#e2d2ae]'
+                              }`}
+                            >
+                              {isEscortObjective && (
+                                <div className="flex flex-col items-center leading-tight text-[#4d351d]">
+                                  <span className="text-xl">🐎</span>
+                                  <span className="text-[11px] font-black">마차</span>
+                                </div>
+                              )}
+                              {isGateObjective && (
+                                <div className="flex flex-col items-center leading-tight text-[#4d351d]">
+                                  <span className="text-xl">🏰</span>
+                                  <span className="text-[11px] font-black">성문</span>
+                                </div>
+                              )}
+
+                              {allyMerc && (() => {
+                                const cls = CLASSES[allyMerc.classId];
+                                const weapon = WEAPONS[allyMerc.weaponId] ?? WEAPONS[cls.defaultWeaponId];
+                                const basicPattern = PATTERN_META[basicPatternFor(allyMerc.classId, weapon.style)];
+                                const skillPattern = PATTERN_META[skillPatternFor(weapon.weaponSkill.motion)];
+                                const relBadges = activeAllyRelBadges.get(allyMerc.id) ?? [];
+
+                                return (
+                                  <div
+                                    draggable
+                                    onDragStart={(e) => {
+                                      e.dataTransfer.setData('text/plain', allyMerc.id);
+                                      setDragFormationMercId(allyMerc.id);
+                                      setSelectedFormationMercId(allyMerc.id);
+                                    }}
+                                    onDragEnd={() => {
+                                      setDragFormationMercId(null);
+                                      setDragOverCellKey(null);
+                                    }}
+                                    title={`${allyMerc.name} · 기본: ${basicPattern.label} (${basicPattern.desc})\n무기 스킬 [${weapon.weaponSkill.name}]: ${skillPattern.icon} ${skillPattern.label} (${skillPattern.desc})`}
+                                    className="flex w-full cursor-grab flex-col items-center gap-0.5 leading-none active:cursor-grabbing"
+                                  >
+                                    {relBadges.length > 0 && (
+                                      <div className="absolute right-0.5 top-0.5 flex items-center gap-0.5">
+                                        {relBadges.slice(0, 2).map((b, bi) => (
+                                          <span
+                                            key={bi}
+                                            title={b.title}
+                                            className="rounded-full bg-[#fff5db]/95 px-0.5 text-[10px] leading-tight shadow-sm"
+                                          >
+                                            {b.icon}
+                                          </span>
+                                        ))}
+                                      </div>
+                                    )}
+                                    <div className="h-9 w-9 overflow-hidden rounded-full border border-[#5c3d1e] bg-[#fff5db] shadow-sm">
+                                      <CharacterAvatar merc={allyMerc} size="xs" />
+                                    </div>
+                                    <span className="max-w-full truncate rounded bg-[#2a1c12]/90 px-1.5 py-0.5 text-[10px] font-black text-amber-100">
+                                      {allyMerc.name}
+                                    </span>
+                                    <span
+                                      className={`max-w-full truncate rounded px-1 py-0.5 text-[9px] font-black ${basicPattern.badgeClass}`}
+                                    >
+                                      {basicPattern.icon}
+                                      {basicPattern.shortTag}
+                                    </span>
+                                  </div>
+                                );
+                              })()}
+
+                              {guestGroup && (() => {
+                                const gSpec = specOf(guestGroup, 'ally');
+                                if (!gSpec) return null;
+                                const spriteUrl = gSpec.sprite.startsWith('minion_')
+                                  ? getNpcSpriteUrl(gSpec.sprite)
+                                  : getEnemySpriteUrl(gSpec.sprite);
+                                return (
+                                  <div
+                                    className="relative flex flex-col items-center gap-0.5 leading-none"
+                                    title={`${groupName(guestGroup, 'ally') || gSpec.name}`}
+                                  >
+                                    <img
+                                      src={spriteUrl}
+                                      alt={gSpec.name}
+                                      className="h-9 w-9 object-contain opacity-95"
+                                    />
+                                    <span className="max-w-full truncate rounded bg-emerald-800/95 px-1.5 py-0.5 text-[9px] font-black text-white">
+                                      {groupName(guestGroup, 'ally') || gSpec.name}
+                                    </span>
+                                  </div>
+                                );
+                              })()}
+
+                              {!allyMerc && !guestGroup && !isObjectiveCell && (
+                                <span className="text-[10px] font-bold text-[#9a805b]">
+                                  {BOARD_ROW_LABELS[r]}
+                                </span>
+                              )}
+                            </div>
+                          );
+                        })
+                      )}
+                    </div>
+                  </div>
+
+                  {/* 중앙 VS 구분선 */}
+                  <div className="flex flex-col items-center justify-center gap-1 self-stretch py-2">
+                    <div className="w-px flex-1 bg-[#b79867]" />
+                    <span className="rounded-full border-2 border-[#5c3d1e] bg-[#2a1c12] px-2 py-1 font-serif text-xs font-black tracking-wider text-amber-300 shadow">
+                      VS
+                    </span>
+                    <div className="w-px flex-1 bg-[#b79867]" />
+                  </div>
+
+                  {/* 우측 3×3 적 진영 미리보기 */}
+                  <div className="flex flex-col gap-1.5">
+                    <div className="flex items-center justify-between gap-2 px-0.5 text-[11px] font-black text-rose-950">
+                      <span>적 진영 (3×3)</span>
+                      {enemyReserveCount > 0 && (
+                        <span className="rounded-full border border-rose-700 bg-rose-700 px-2 py-0.5 text-[10px] font-black text-amber-50 shadow-sm">
+                          +{enemyReserveCount}기 증원 대기
+                        </span>
+                      )}
+                    </div>
+                    <div className="grid grid-cols-3 gap-1.5 text-center text-[11px] font-black">
+                      {ENEMY_COL_LABELS.map((label, ec) => (
+                        <div
+                          key={`enemy_col_${ec}`}
+                          className="rounded-md border border-rose-700/40 bg-rose-100/90 py-1 text-rose-950"
+                        >
+                          {label}
+                        </div>
+                      ))}
+                    </div>
+
+                    <div className="grid grid-cols-3 gap-1.5">
+                      {Array.from({ length: SIDE_ROWS }).map((_, r) =>
+                        Array.from({ length: SIDE_COLS }).map((__, ec) => {
+                          const c = ec + SIDE_COLS;
+                          const key = `${c},${r}`;
+                          const enemyPreview = enemyPreviewByCell.get(key);
+                          const isSelectedEnemy =
+                            Boolean(enemyPreview && !enemyPreview.hidden && selectedEnemyPreview?.key === key);
+                          const isTargetHighlight = activeMercHighlights.enemyHit.has(key);
+
+                          return (
+                            <div
+                              key={key}
+                              title={`${ENEMY_COL_LABELS[ec]}·${BOARD_ROW_LABELS[r]}`}
+                              className={`relative flex min-h-[78px] flex-col items-center justify-center rounded-lg border-2 p-1 text-xs font-black transition ${
+                                isSelectedEnemy
+                                  ? 'z-10 border-amber-500 bg-[#fff5db] ring-2 ring-rose-500 shadow-md'
+                                  : isTargetHighlight
+                                  ? 'border-orange-500 bg-orange-200/75 ring-2 ring-orange-500 shadow-sm'
+                                  : 'border-rose-700/35 bg-[#efe0cd]'
+                              }`}
+                            >
+                              {enemyPreview ? (() => {
+                                if (enemyPreview.hidden) {
+                                  return (
+                                    <div className="flex flex-col items-center gap-1">
+                                      <span
+                                        title="미확인 적"
+                                        className="flex h-9 w-9 items-center justify-center rounded-full border-2 border-purple-700 bg-purple-200 text-base font-black text-purple-950"
+                                      >
+                                        ?
+                                      </span>
+                                      <span className="rounded bg-purple-800/90 px-1.5 py-0.5 text-[9px] font-black text-purple-50">
+                                        미확인
+                                      </span>
+                                    </div>
+                                  );
+                                }
+                                const eSpec = specOf(enemyPreview.group, 'enemy');
+                                if (!eSpec) return null;
+                                const ePattern = eSpec.healer
+                                  ? PATTERN_META.ally_heal
+                                  : eSpec.hunt === 'backline' || eSpec.flying || eSpec.range > 100
+                                  ? PATTERN_META.back_snipe
+                                  : PATTERN_META[basicPatternFor(eSpec.classId, eSpec.weapon, Boolean(eSpec.flying))];
+                                const isFodder = FODDER_ENEMY_SPRITES.has(eSpec.sprite) && !eSpec.boss;
+                                return (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setSelectedEnemyPreview((prev) =>
+                                        prev?.key === key
+                                          ? null
+                                          : { key, col: c, row: r, group: enemyPreview.group }
+                                      );
+                                      playPaperFlip();
+                                    }}
+                                    className="flex w-full cursor-pointer flex-col items-center gap-0.5 leading-none transition hover:scale-[1.03]"
+                                    title={`${groupName(enemyPreview.group, 'enemy') || eSpec.name} — 클릭하여 상세 정찰`}
+                                  >
+                                    <div className="relative">
+                                      <img
+                                        src={getEnemySpriteUrl(eSpec.sprite)}
+                                        alt={eSpec.name}
+                                        className="h-9 w-9 object-contain"
+                                      />
+                                      {eSpec.boss && (
+                                        <span className="absolute -right-1.5 -top-1 rounded bg-rose-700 px-1 text-[8px] font-black text-amber-200 shadow">
+                                          BOSS
+                                        </span>
+                                      )}
+                                      {isFodder && (
+                                        <span className="absolute -right-1.5 -top-1 rounded bg-orange-600 px-1 text-[8px] font-black text-white shadow">
+                                          잡졸
+                                        </span>
+                                      )}
+                                    </div>
+                                    <span
+                                      className={`mt-1 max-w-full truncate rounded px-1 py-0.5 text-[9px] font-black ${ePattern.badgeClass}`}
+                                    >
+                                      {ePattern.icon}
+                                      {ePattern.shortTag}
+                                    </span>
+                                  </button>
+                                );
+                              })() : (
+                                <span className="text-[10px] font-bold text-[#a68a73]">
+                                  {BOARD_ROW_LABELS[r]}
+                                </span>
+                              )}
+                            </div>
+                          );
+                        })
+                      )}
+                    </div>
+                  </div>
+                </div>
+
+                {/* 우측 적 타일 클릭 시 펼쳐지는 컴팩트 양피지 적 정찰 상세 카드 */}
+                {selectedEnemyPreview ? (() => {
+                  const eGroup = selectedEnemyPreview.group;
+                  const eSpec = specOf(eGroup, 'enemy');
+                  if (!eSpec) return null;
+                  const isRival = Boolean(eGroup.guest);
+                  const isBoss = Boolean(eSpec.boss);
+                  const isFodder = FODDER_ENEMY_SPRITES.has(eSpec.sprite) && !isBoss && !isRival;
+                  const enemyPower =
+                    contract.enemyPowerPerUnit *
+                    (contract.enemyPowerMult ?? 1) *
+                    worldMods.enemyPowerMult;
+                  const hpScale = isBoss ? 1.15 : isFodder ? 0.56 : 0.92;
+                  const estHp = Math.max(
+                    1,
+                    Math.round((isRival ? FORCE_TUNING.rivalHp : FORCE_TUNING.enemyHp * eSpec.hp) * enemyPower * hpScale)
+                  );
+                  const estAtk = Math.max(
+                    1,
+                    Math.round((isRival ? FORCE_TUNING.rivalAtk : FORCE_TUNING.enemyAtk * eSpec.atk) * enemyPower)
+                  );
+                  const estSpd = eSpec.spd;
+                  const ePattern = eSpec.healer
+                    ? PATTERN_META.ally_heal
+                    : eSpec.hunt === 'backline' || eSpec.flying || eSpec.range > 100
+                    ? PATTERN_META.back_snipe
+                    : PATTERN_META[basicPatternFor(eSpec.classId, eSpec.weapon, Boolean(eSpec.flying))];
+                  const posLabel = `${ENEMY_COL_LABELS[Math.max(0, Math.min(2, selectedEnemyPreview.col - SIDE_COLS))]}·${BOARD_ROW_LABELS[selectedEnemyPreview.row]}`;
+                  const rankBadge = isBoss
+                    ? { text: '우두머리 보스', cls: 'bg-rose-800 text-amber-200 border-rose-950' }
+                    : isRival
+                    ? { text: '라이벌 용병', cls: 'bg-purple-800 text-purple-100 border-purple-950' }
+                    : isFodder
+                    ? { text: '잡졸 · 광역 1방 컷', cls: 'bg-orange-600 text-white border-orange-800' }
+                    : { text: '정예', cls: 'bg-amber-700 text-amber-50 border-amber-900' };
+
+                  return (
+                    <div className="mt-2.5 rounded-xl border-2 border-[#7c5a32] bg-[#fbf1da] p-3 text-[#23150b] shadow-md">
+                      <div className="flex items-start gap-3">
+                        <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-xl border-2 border-[#7c5a32] bg-[#efe0cd] p-1 shadow-inner">
+                          <img
+                            src={getEnemySpriteUrl(eSpec.sprite)}
+                            alt={eSpec.name}
+                            className="h-12 w-12 object-contain"
+                          />
+                        </div>
+                        <div className="min-w-0 flex-1">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="text-sm font-black text-[#22140a]">
+                              {groupName(eGroup, 'enemy') || eSpec.name}
+                            </span>
+                            <span className={`rounded border px-1.5 py-0.5 text-[10px] font-black ${rankBadge.cls}`}>
+                              {rankBadge.text}
+                            </span>
+                            <span className="rounded border border-[#8c6b3d] bg-[#efe0bf] px-1.5 py-0.5 text-[10px] font-black text-[#4d351d]">
+                              {posLabel}
+                            </span>
+                          </div>
+
+                          <div className="mt-1.5 flex flex-wrap items-center gap-2 text-[11px] font-black">
+                            <span className="rounded border border-rose-700/40 bg-rose-100 px-2 py-0.5 text-rose-950">
+                              HP {estHp}
+                            </span>
+                            <span className="rounded border border-amber-700/40 bg-amber-100 px-2 py-0.5 text-amber-950">
+                              ATK {estAtk}
+                            </span>
+                            <span className="rounded border border-sky-700/40 bg-sky-100 px-2 py-0.5 text-sky-950">
+                              SPD {estSpd}
+                            </span>
+                            <span className={`rounded px-2 py-0.5 text-[10px] font-black ${ePattern.badgeClass}`}>
+                              {ePattern.icon} {ePattern.label}
+                            </span>
+                            <span className="rounded border border-[#a98a5b] bg-[#efe0bf] px-2 py-0.5 text-[10px] font-bold text-[#3a2513]">
+                              표적: {HUNT_TEXT[eSpec.hunt]}
+                            </span>
+                            <PatternMiniGrid pattern={ePattern.id} size="sm" showLabel />
+                          </div>
+
+                          <p className="mt-1.5 text-[11px] font-bold leading-snug text-[#4d351d]">
+                            {eSpec.desc}
+                          </p>
+
+                          {(eSpec.armored || eSpec.flying || eSpec.healer || isFodder) && (
+                            <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[10px] font-black">
+                              {eSpec.armored && (
+                                <span className="rounded border border-slate-700/40 bg-slate-200 px-1.5 py-0.5 text-slate-900">
+                                  🛡️ 철갑: 무기 스킬·방관 특효
+                                </span>
+                              )}
+                              {eSpec.flying && (
+                                <span className="rounded border border-sky-700/40 bg-sky-200 px-1.5 py-0.5 text-sky-950">
+                                  🪽 비행: 궁수 대공 사격 특효
+                                </span>
+                              )}
+                              {eSpec.healer && (
+                                <span className="rounded border border-emerald-700/40 bg-emerald-200 px-1.5 py-0.5 text-emerald-950">
+                                  ✨ 치유: 도적 후열 저격으로 봉인
+                                </span>
+                              )}
+                              {isFodder && (
+                                <span className="rounded border border-orange-700/40 bg-orange-200 px-1.5 py-0.5 text-orange-950">
+                                  🌪️ 잡졸: 전열쓸기·십자폭격 1방 싹쓸이
+                                </span>
+                              )}
+                            </div>
+                          )}
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => setSelectedEnemyPreview(null)}
+                          aria-label="적 정찰 카드 닫기"
+                          className="shrink-0 rounded-lg border border-[#8c6b3d] bg-[#efe0bf] p-1 text-[#3a2513] hover:bg-[#e2cda3]"
+                        >
+                          <X className="h-4 w-4" />
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })() : (
+                  <p className="mt-2 text-center text-[11px] font-bold text-[#6b4d2a]">
+                    💡 우측 적 타일을 클릭하면 능력치·약점·공격 패턴을 자세히 볼 수 있습니다.
+                  </p>
+                )}
+              </div>
+            );
+          })()}
 
           {/* 하단: 미편성 대기 로스터 (파티에 선택된 용병은 목록에서 제외!) */}
           <div className="border-t-2 border-[#b79867] pt-3">
@@ -1027,6 +1950,21 @@ function PartyBuilderBoard() {
                       )}
                       <MercStatusCard merc={m} power={powerOf(m)} />
                       {(() => {
+                        const fp = fatiguePreviewOf(m);
+                        return (
+                          <div className="mt-1 flex flex-wrap items-center gap-1 text-[10px] font-black">
+                            <span className={`rounded border px-1.5 py-0.5 ${fp.badgeCls}`}>
+                              피로 {fp.cur}% → {fp.next}%
+                            </span>
+                            {fp.penaltyLabel && (
+                              <span className={`rounded border px-1.5 py-0.5 ${fp.badgeCls}`}>
+                                {fp.penaltyLabel}
+                              </span>
+                            )}
+                          </div>
+                        );
+                      })()}
+                      {(() => {
                         const g = grudgeFor(m);
                         return g ? (
                           <span className="mt-1 inline-flex rounded border border-rose-700 bg-rose-100 px-1.5 py-0.5 text-[11px] font-black text-rose-900">
@@ -1055,6 +1993,29 @@ function PartyBuilderBoard() {
           </div>
         </div>
       </section>
+
+      {/* 도장 쾅! + 양피지 출격 결재 오버레이 (TOP 3) */}
+      {dispatchOverlay && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="animate-dispatch-overlay pointer-events-none fixed inset-0 z-50 flex items-center justify-center bg-[#2b1a0e]/45 backdrop-blur-[2px]"
+        >
+          <div className="parchment-board relative flex flex-col items-center gap-3 rounded-2xl border-[3px] border-[#5c3d1e] px-10 py-7 text-center shadow-2xl">
+            <div className="animate-stamp-slam-big">
+              <WaxSealStamp stampId="dispatch" size={148} />
+            </div>
+            <div
+              className={`text-2xl font-black tracking-wider ${
+                dispatchOverlay.forced ? 'text-rose-800' : 'text-[#23150b]'
+              }`}
+            >
+              {dispatchOverlay.title}
+            </div>
+            <div className="text-sm font-bold text-[#5c3d1e]">{dispatchOverlay.subtitle}</div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

@@ -17,12 +17,8 @@ import {
   ENEMY_KINDS,
   FORCE_TUNING,
   GUEST_MERCS,
-  SOLDIER_KINDS,
-  coveredByAllies,
   headcount,
-  threatsOf,
   type EnemyKindId,
-  type SoldierKindId,
 } from './forces';
 import { CLUE_MILESTONES, isMidBossUnlocked } from './raid';
 import { OBJECTIVE_META } from './objectives';
@@ -210,12 +206,12 @@ const INVASION_TEMPLATES: InvasionTemplate[] = [
 
 type Rank = 1 | 2 | 3 | 4;
 
-/** 난이도별 위협량. 1.0 = 산적 1명 */
+/** 난이도별 위협량 (일반 아군 병사 폐기 · 내 용병단 단독 3×3 기준 밸런스). 1.0 = 산적 1명 */
 const RANK_THREAT: Record<Rank, [number, number]> = {
-  1: [4, 5.4],
-  2: [9.5, 12.5],
-  3: [13, 16.5],
-  4: [20, 25],
+  1: [3.2, 4.4],
+  2: [5.4, 7.2],
+  3: [8.0, 10.6],
+  4: [12.0, 15.5],
 };
 
 /** 턴이 지날수록 어려운 의뢰가 섞이는 비율 */
@@ -227,41 +223,18 @@ function rollRank(turn: number, slot: number): Rank {
   return r < 0.3 ? 2 : r < 0.7 ? 3 : 4;
 }
 
-/** 난이도별로 내 용병을 보낼 수 있는 자리 */
-const RANK_SLOTS: Record<Rank, number> = { 1: 2, 2: 3, 3: 3, 4: 4 };
+/** 난이도별로 내 용병을 보낼 수 있는 자리 (3×3 진영 테트리스 구성 + 로스터 피로 순환) */
+const RANK_SLOTS: Record<Rank, number> = { 1: 3, 2: 3, 3: 4, 4: 5 };
 /** 숨은 적이 섞일 확률 */
 const RANK_HIDDEN: Record<Rank, number> = { 1: 0.2, 2: 0.45, 3: 0.65, 4: 0.75 };
 
 function enemyPowerAt(turn: number): number {
-  return Math.round(52 + turn * 2.15);
+  return Math.round(46 + turn * 2.05);
 }
 
 const pick = <T,>(list: readonly T[]): T => list[Math.floor(Math.random() * list.length)];
 const between = (lo: number, hi: number) => lo + Math.random() * (hi - lo);
 const countFor = (budget: number, cost: number) => Math.max(1, Math.round(budget / cost));
-
-/** 먼저 와 있는 부대의 종류. 저마다 빠진 역할이 있다 */
-const SQUADS: { kind: SoldierKindId; share: number }[][] = [
-  [{ kind: 'spear', share: 0.7 }, { kind: 'guard', share: 0.3 }],
-  [{ kind: 'ranger', share: 0.75 }, { kind: 'guard', share: 0.25 }],
-  [{ kind: 'guard', share: 1 }],
-  [{ kind: 'spear', share: 0.55 }, { kind: 'ranger', share: 0.45 }],
-  [{ kind: 'guard', share: 0.7 }, { kind: 'acolyte', share: 0.3 }],
-  [{ kind: 'spear', share: 0.55 }, { kind: 'sky_rider', share: 0.45 }],
-];
-
-function createSquad(budget: number, enemies: ForceGroup[], guest?: GuestMerc): ForceGroup[] {
-  const rest = budget - (guest ? 3 : 0);
-  const build = (squad: (typeof SQUADS)[number]): ForceGroup[] => [
-    ...(guest ? [{ kind: 'merc', count: 1, guest }] : []),
-    ...squad.map((s) => ({ kind: s.kind, count: countFor(rest * s.share, SOLDIER_KINDS[s.kind].cost) })),
-  ];
-  // 모자란 데가 있는 부대를 고른다. 그 자리를 내 용병이 채운다
-  const threats = threatsOf(enemies);
-  const options = SQUADS.map(build);
-  const lacking = options.filter((o) => threats.some((t) => !coveredByAllies(t, o)));
-  return pick(lacking.length > 0 ? lacking : options);
-}
 
 /** 의뢰에 나올 수 있는 다른 용병: 살아 있고, 우리 길드원이 아니며, 다른 의뢰에 없는 사람 */
 export function freeGuests(guests: Record<string, GuestRecord>, board: Contract[]): GuestMerc[] {
@@ -325,9 +298,10 @@ function rollForces(
     ...spices.map((kind) => ({ kind, count: countFor(threat * spiceShare, ENEMY_KINDS[kind].cost) })),
   ];
 
+  // 일반 아군 병사(창병/호위병 등)는 폐기 — 특수 이벤트성 동맹 게스트 용병만 가끔 합류한다
   const free = freeGuests(guests, board);
-  const guest = rank >= 2 && free.length > 0 && Math.random() < 0.55 ? pick(free) : undefined;
-  const allies = createSquad(threat * between(0.5, 0.66), enemies, guest);
+  const guest = rank >= 2 && free.length > 0 && Math.random() < 0.38 ? pick(free) : undefined;
+  const allies: ForceGroup[] = guest ? [{ kind: 'merc', count: 1, guest }] : [];
   const hasHidden = turn > 1 && Math.random() < RANK_HIDDEN[rank];
   if (hasHidden) enemies.push(createHidden(rank, threat, tpl, guests, free.filter((g) => g !== guest)));
   return { threat, enemies, allies, hasHidden };
@@ -348,7 +322,7 @@ function createContract(
 
   const themes: RewardTheme[] = ['weapon', 'trait', 'recruit'];
   // 모르는 적이 있는 의뢰는 보수를 더 준다
-  const rewardGold = Math.round(((30 + threat * 3.8) * (hasHidden ? 1.25 : 1)) / 10) * 10;
+  const rewardGold = Math.round(((45 + threat * 6.2) * (hasHidden ? 1.25 : 1)) / 10) * 10;
 
   return {
     id: `c_${turn}_${slot}_${Math.random().toString(36).slice(2, 7)}`,
@@ -382,9 +356,9 @@ function createContract(
 function createMidBoss(turn: number, expiresTurn: number): Contract {
   const enemies: ForceGroup[] = [
     { kind: 'goblin_chief', count: 1, name: '족장 스크릭' },
-    { kind: 'goblin', count: 9 },
+    { kind: 'goblin', count: 5 },
     { kind: 'goblin_shaman', count: 2 },
-    { kind: 'wolf', count: 3, hidden: true, hint: '숲에서 늑대 우는 소리가 가까워지고 있습니다.' },
+    { kind: 'wolf', count: 2, hidden: true, hint: '숲에서 늑대 우는 소리가 가까워지고 있습니다.' },
   ];
   return {
     id: `c_mid_${turn}`,
@@ -401,14 +375,11 @@ function createMidBoss(turn: number, expiresTurn: number): Contract {
     returnTurns: 0,
     rewardTheme: 'weapon',
     enemies,
-    allies: [
-      { kind: 'spear', count: 6 },
-      { kind: 'guard', count: 4 },
-    ],
-    slots: 4,
+    allies: [],
+    slots: 5,
     enemyCount: headcount(enemies.filter((g) => !g.hidden)),
-    enemyPowerPerUnit: 92,
-    rewardGold: 350,
+    enemyPowerPerUnit: 84,
+    rewardGold: 380,
     rewardRenown: 40,
     fatigueCost: 45,
     isBlind: false,
@@ -428,7 +399,7 @@ export function createInvasionContract(
   const { threat, enemies, allies, hasHidden } = rollForces(turn, rank, tpl, board, guests);
   const themes: RewardTheme[] = ['trait', 'weapon'];
   // 같은 규모의 일반 의뢰보다 보수가 약 1.35배 많다
-  const rewardGold = Math.round(((30 + threat * 3.8) * (hasHidden ? 1.25 : 1) * 1.35) / 10) * 10;
+  const rewardGold = Math.round(((45 + threat * 6.2) * (hasHidden ? 1.25 : 1) * 1.35) / 10) * 10;
 
   return {
     id: `c_inv_${turn}_${Math.random().toString(36).slice(2, 7)}`,

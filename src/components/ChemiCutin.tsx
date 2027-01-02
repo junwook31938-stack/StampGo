@@ -96,7 +96,9 @@ export function ChemiCutin({ event }: ChemiCutinProps) {
                       classId={p.classId}
                       name={p.name}
                       personality={roster.find((m) => m.id === p.id)?.personality}
-                      size={104}
+                      weaponId={roster.find((m) => m.id === p.id)?.weaponId}
+                      pose="action"
+                      size={108}
                       shape="none"
                       chemiMode
                     />

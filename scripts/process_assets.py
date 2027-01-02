@@ -101,6 +101,7 @@ class SheetSpec:
     row_bounds: Optional[List[float]] = None  # 균등 행이 아닌 시트의 행 경계(0~1, rows+1개)
     paper_border: int = 0  # >0 이면 다이컷 종이 인형 테두리(px) 추가
     align_bottom: bool = False  # True 면 모든 캐릭터 발바닥을 하단 기준선에 맞춤
+    flip_x: bool = False  # True 면 원본 셀을 좌우 반전해 기준 방향(우향)에 맞춤
 
 
 SHEET_SPECS: List[SheetSpec] = [
@@ -122,6 +123,24 @@ SHEET_SPECS: List[SheetSpec] = [
         ],
     ),
     SheetSpec(
+        source_file="적군 16종 기합 공격 컷 4×4 시트.png",
+        out_subdir="sprites/enemies",
+        cols=4,
+        rows=4,
+        size=256,
+        mode="flood_white_holes",
+        padding_ratio=0.09,
+        paper_border=7,
+        align_bottom=True,
+        flip_x=True,
+        names=[
+            "enemy_goblin_infantry_action", "enemy_goblin_shaman_action", "enemy_bandit_raider_action", "enemy_wild_wolf_action",
+            "enemy_orc_warrior_action", "enemy_orc_berserker_action", "enemy_swamp_leech_action", "enemy_undead_skeleton_action",
+            "enemy_shadow_assassin_action", "enemy_mountain_crossbow_action", "enemy_gargoyle_action", "enemy_griffin_action",
+            "enemy_wyvern_action", "enemy_orc_warchief_action", "enemy_dark_knight_captain_action", "enemy_rock_golem_action",
+        ],
+    ),
+    SheetSpec(
         source_file="아군 길드원 빈손 SD 16종.png",
         out_subdir="sprites/allies",
         cols=4,
@@ -136,6 +155,40 @@ SHEET_SPECS: List[SheetSpec] = [
             "ally_kaira", "ally_maljara", "ally_lianna", "ally_brunhilda",
             "ally_valentin", "ally_nira", "ally_zargas", "ally_ulgar",
             "ally_bruno", "ally_gruma", "ally_harbin", "ally_velis",
+        ],
+    ),
+    SheetSpec(
+        source_file="아군 길드원 빈손 기합공격 컷 16종.png",
+        out_subdir="sprites/allies",
+        cols=4,
+        rows=4,
+        size=256,
+        mode="flood_white_holes",
+        padding_ratio=0.09,
+        paper_border=7,
+        align_bottom=True,
+        names=[
+            "ally_garend_action", "ally_silvana_action", "ally_torgrim_action", "ally_gromsh_action",
+            "ally_kaira_action", "ally_maljara_action", "ally_lianna_action", "ally_brunhilda_action",
+            "ally_valentin_action", "ally_nira_action", "ally_zargas_action", "ally_ulgar_action",
+            "ally_bruno_action", "ally_gruma_action", "ally_harbin_action", "ally_velis_action",
+        ],
+    ),
+    SheetSpec(
+        source_file="아군 길드원 빈손 피격 방어 컷 16종.png",
+        out_subdir="sprites/allies",
+        cols=4,
+        rows=4,
+        size=256,
+        mode="flood_white_holes",
+        padding_ratio=0.09,
+        paper_border=7,
+        align_bottom=True,
+        names=[
+            "ally_garend_hit", "ally_silvana_hit", "ally_torgrim_hit", "ally_gromsh_hit",
+            "ally_kaira_hit", "ally_maljara_hit", "ally_lianna_hit", "ally_brunhilda_hit",
+            "ally_valentin_hit", "ally_nira_hit", "ally_zargas_hit", "ally_ulgar_hit",
+            "ally_bruno_hit", "ally_gruma_hit", "ally_harbin_hit", "ally_velis_hit",
         ],
     ),
     SheetSpec(
@@ -997,6 +1050,8 @@ def process_sheet(spec: SheetSpec) -> Tuple[int, int, List[Tuple[str, dict]]]:
     entries: List[Tuple[str, dict]] = []
     for idx, name in enumerate(spec.names):
         cell = sheet_img.crop(cell_box(spec, sw, sh, idx))
+        if spec.flip_x:
+            cell = cell.transpose(Image.Transpose.FLIP_LEFT_RIGHT)
         cell_mode = (spec.cell_modes or {}).get(name, spec.mode)
         fitted = trim_and_fit(
             apply_mode(cell, cell_mode),
@@ -1046,8 +1101,8 @@ def main() -> int:
     # B. 실전 게임 에셋 가공 -> public/assets/
     OUT_ROOT.mkdir(parents=True, exist_ok=True)
     manifest: dict = {
-        "version": "4.0.0",
-        "totalExpected": 327,
+        "version": "4.1.0",
+        "totalExpected": 343,
         "assets": {},
         "categories": {},
         "reservedPhase4": {
@@ -1164,6 +1219,57 @@ def main() -> int:
         produced_files.add(rel)
     print(f"  [OK] {gp_src_name} -> 8개 길드 프롭")
 
+    # 보강 UI 아이콘(사제/기수) & 전용 고무도장 4종 (3x2 = 6개)
+    extra_ui_src = "보강 UI 아이콘 및 승패 도장 6종.png"
+    extra_ui_path = RAW_DIR / extra_ui_src
+    if not extra_ui_path.exists():
+        print(f"  [MISS] {extra_ui_src}")
+        return 1
+    eu_sheet = Image.open(extra_ui_path).convert("RGBA")
+    euw, euh = eu_sheet.size
+    eucw, euch = euw / 3.0, euh / 2.0
+    extra_ui_cells = [
+        ("ui/icons", "class_cleric", 128, "flood_white", 0.06),
+        ("ui/icons", "class_bannerman", 128, "flood_white", 0.06),
+        ("ui/stamps", "stamp_victory", 256, "global_white_holes", 0.06),
+        ("ui/stamps", "stamp_defeat", 256, "global_white_holes", 0.06),
+        ("ui/stamps", "stamp_invasion", 256, "global_white_holes", 0.06),
+        ("ui/stamps", "stamp_veteran", 256, "global_white_holes", 0.06),
+    ]
+    for idx, (subdir, ename, esize, emode, epad) in enumerate(extra_ui_cells):
+        r, c = idx // 3, idx % 3
+        mx, my = eucw * 0.015, euch * 0.015
+        box = (
+            int(round(c * eucw + mx)),
+            int(round(r * euch + my)),
+            int(round((c + 1) * eucw - mx)),
+            int(round((r + 1) * euch - my)),
+        )
+        cell = eu_sheet.crop(box)
+        processed = apply_mode(cell, emode)
+        fitted = trim_and_fit(processed, esize, epad)
+        dst_path = OUT_ROOT / subdir / f"{ename}.png"
+        dst_path.parent.mkdir(parents=True, exist_ok=True)
+        save_png(fitted, dst_path)
+        rel = str(dst_path.relative_to(OUT_ROOT)).replace("\\", "/")
+        stats = analyze_output(dst_path, emode)
+        if stats["empty"]:
+            empty_issues.append(rel)
+        manifest["assets"][f"{subdir}/{ename}"] = {
+            "file": rel,
+            "size": [esize, esize],
+            "mode": emode,
+            "source": extra_ui_src,
+            "cell": [r, c],
+            "opaqueRatio": stats["opaqueRatio"],
+            "whiteFringeRatio": stats["whiteFringeRatio"],
+        }
+        cat_list = manifest["categories"].setdefault(subdir, [])
+        if rel not in cat_list:
+            cat_list.append(rel)
+        produced_files.add(rel)
+    print(f"  [OK] {extra_ui_src} -> 6개 보강 UI 아이콘·고무도장")
+
     print("\n[B-2] 스프라이트 / VFX / UI / 아바타 시트 20종 크롭 및 투명화")
     for spec in SHEET_SPECS:
         if not (RAW_DIR / spec.source_file).exists():
@@ -1202,7 +1308,7 @@ def main() -> int:
     print("\n" + "=" * 72)
     print("검증 리포트")
     print("=" * 72)
-    print(f"총 출력 고유 PNG 개수: {len(produced_files)} / 예상 327")
+    print(f"총 출력 고유 PNG 개수: {len(produced_files)} / 예상 381")
     for cat, items in sorted(manifest["categories"].items()):
         print(f"  - {cat:22s}: {len(items):2d}개")
     print(f"빈 이미지 의심(불투명 < 0.5%): {len(empty_issues)}건")
@@ -1213,7 +1319,7 @@ def main() -> int:
         print(f"    ? {item}")
     print(f"manifest.json 저장 완료: {manifest_path}")
 
-    if len(produced_files) != 327 or empty_issues:
+    if len(produced_files) != 381 or empty_issues:
         return 2
     return 0
 

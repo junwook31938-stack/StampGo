@@ -1,5 +1,5 @@
 import { useMemo, type CSSProperties } from 'react';
-import { resolveAllySpriteId } from '../data/allySprites';
+import { allyActionSpriteId, allyHitSpriteId, resolveAllySpriteId } from '../data/allySprites';
 import {
   AVATAR_CANVAS_SIZE,
   AVATAR_PORTRAIT,
@@ -29,6 +29,8 @@ export interface SdAvatarProps {
   injury?: number;
   facility?: 'idle' | 'training' | 'clinic' | 'lounge';
   weaponId?: string;
+  /** 'action'은 기합 공격 컷, 'hit'은 피격/방어 스냅 컷 사용 */
+  pose?: 'idle' | 'action' | 'hit';
   appearance?: MercAppearance;
   size?: 'xs' | 'sm' | 'md' | 'lg' | 'xl' | number;
   shape?: 'square' | 'circle' | 'none';
@@ -95,6 +97,7 @@ export function SdAvatar({
   injury,
   facility,
   weaponId,
+  pose = 'idle',
   appearance: appearanceProp,
   size = 'md',
   shape = 'square',
@@ -210,7 +213,14 @@ export function SdAvatar({
   const useCompletedSprite =
     !anchorOverrides && !appearanceProp && !headOverride && !faceOverride && !mercOverride;
   if (useCompletedSprite) {
-    const spriteUrl = getAllySpriteUrl(resolveAllySpriteId({ id, raceId, classId }));
+    const baseSpriteId = resolveAllySpriteId({ id, raceId, classId });
+    const spriteUrl = getAllySpriteUrl(
+      pose === 'action'
+        ? allyActionSpriteId(baseSpriteId)
+        : pose === 'hit'
+        ? allyHitSpriteId(baseSpriteId)
+        : baseSpriteId
+    );
     const spriteFilter = chemiMode
       ? 'grayscale(100%) contrast(155%) drop-shadow(0 3px 3px rgba(22,13,7,0.5))'
       : grayscale

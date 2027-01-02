@@ -4,7 +4,9 @@ import type {
   CombatTemperament,
   ContractObjective,
   ForceGroup,
+  GridCoord,
   MercenaryPersonality,
+  PartyFormationMap,
   PerkId,
   RaceId,
   RelationType,
@@ -15,6 +17,51 @@ import type {
   WeaponStyle,
 } from './game';
 import type { HuntRule, SpecialId } from '../rules/forces';
+
+export type TacticalTileKind = 'plain' | 'rock' | 'bush' | 'highground' | 'mud' | 'shrine';
+
+export type SkillTargetPattern =
+  | 'front_single'
+  | 'back_snipe'
+  | 'row_pierce'
+  | 'col_sweep'
+  | 'cross_aoe'
+  | 'all_enemies'
+  | 'ally_heal'
+  | 'ally_row_buff';
+
+export interface ActiveSkillBanner {
+  id: string;
+  actorName: string;
+  skillName: string;
+  pattern: SkillTargetPattern;
+  patternTag: string;
+  isAlly: boolean;
+  isReaction?: boolean;
+}
+
+export interface TacticalTile {
+  col: number;
+  row: number;
+  kind: TacticalTileKind;
+  propSprite?: string;
+  elevation: number;
+}
+
+export interface TurnQueueItem {
+  unitId: string;
+  mercId?: string;
+  name: string;
+  isAlly: boolean;
+  classId: ClassId;
+  raceId?: RaceId;
+  enemySpriteId?: string;
+  isBoss?: boolean;
+  isObjective?: 'wagon' | 'gate';
+  stackCount: number;
+  hpPct: number;
+  isCurrent: boolean;
+}
 
 export type UnitAnimState = 'idle' | 'move' | 'windup' | 'strike' | 'recover' | 'skill' | 'cast' | 'dash' | 'dead';
 
@@ -131,8 +178,34 @@ export interface BattleUnit {
   grudgeBonusPct?: number;
   /** 발동된 원한 세력명 */
   grudgeFaction?: string;
+  /** 타일 클릭 상세 정보 표시용 부대 설명 및 기본 공격 패턴 */
+  unitDesc?: string;
+  basicPattern?: SkillTargetPattern;
   kills: number;
   targetId: string | null;
+  /** 9×5 전술 격자 좌표 */
+  gridCol: number;
+  gridRow: number;
+  /** 턴당 이동력(칸) 및 사거리(칸) */
+  moveRange: number;
+  attackRangeTiles: number;
+  /** HOMM식 분대 스택 수량 (영웅/보스=1, 병사/적군 부대=N) */
+  stackCount: number;
+  maxStackCount: number;
+  /** 스택 1기당 체력 */
+  unitHp: number;
+  /** CTB 행동 순서 게이지 (0~100+) */
+  actionGauge: number;
+  /** 이번 라운드 유니콘 오버로드식 패시브 반응(엄호·협공·응급치유) 사용 여부 */
+  reactionUsedThisRound: boolean;
+  /** 현재 칸 고저차 (0=평지, 1=고지대) */
+  elevation: number;
+  /** 0.5x/0.75x 저배속에서도 60fps+ 끊김 없이 보간하기 위한 직전 고정 틱 좌표 */
+  prevX?: number;
+  prevY?: number;
+  prevZ?: number;
+  prevSwingAngle?: number;
+  prevThrust?: number;
 }
 
 export interface BattleProp {
@@ -228,6 +301,10 @@ export interface BattleConfig {
   chemiGainBonusPct?: number;
   /** 같은 시드면 전투가 똑같이 흘러간다. 없으면 매번 새로 뽑는다 */
   seed?: number;
+  /** 출격 전 9×5 미리보기와 동일한 지형/장애물을 재현하기 위한 보드 시드 */
+  boardSeed?: number;
+  /** 출격 전 3×5 아군 진영 배치 */
+  partyFormation?: PartyFormationMap;
   /** 특수 전투 목표 (미지정 시 annihilate) */
   objective?: ContractObjective;
   /** 호위/방어 유지 시간(초) */
@@ -330,6 +407,18 @@ export interface BattleHudSnapshot {
     remainingSec: number;
     completed: boolean;
   } | null;
+  /** 현재 라운드 및 턴제 행동 순서 정보 */
+  roundNumber: number;
+  activeUnitId: string | null;
+  activeUnitName: string | null;
+  currentActionText: string | null;
+  activeSkillBanner: ActiveSkillBanner | null;
+  activeTargetCells: GridCoord[];
+  /** 보드 밖에서 빈 칸을 기다리는 적/아군 증원 웨이브 수 */
+  reserveEnemies: number;
+  reserveAllies: number;
+  turnOrder: TurnQueueItem[];
+  activeMovePath?: GridCoord[];
   finished: boolean;
   result: BattleResult | null;
 }

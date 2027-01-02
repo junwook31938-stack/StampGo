@@ -1,8 +1,10 @@
+import { boardPreviewSeed } from '../rules/tacticalGrid';
 import type { BattleConfig, BattleEndReason, BattleResult } from '../types/battle';
 import type {
   Contract,
   ForceGroup,
   Mercenary,
+  PartyFormationMap,
   ReadinessSealKind,
   Relationship,
   StaffBuffSummary,
@@ -16,7 +18,8 @@ export function buildBattleConfig(
   buffs: StaffBuffSummary,
   seed?: number,
   /** 대륙 사건처럼 의뢰 밖에서 적 전력에 곱하는 배율. 출격한 원정대의 의뢰에는 이미 들어 있다 */
-  extraEnemyMult = 1
+  extraEnemyMult = 1,
+  partyFormation?: PartyFormationMap
 ): BattleConfig {
   return {
     arenaWidth: 1400,
@@ -31,6 +34,8 @@ export function buildBattleConfig(
     weaponAtkBonusPct: buffs.weaponAtkBonusPct,
     chemiGainBonusPct: buffs.chemiGainBonusPct,
     seed,
+    boardSeed: boardPreviewSeed(contract),
+    partyFormation,
     objective: contract.objective ?? 'annihilate',
     objectiveDurationSec: contract.objectiveDurationSec,
   };
@@ -42,12 +47,13 @@ export function simulateBattle(
   relationships: Relationship[],
   buffs: StaffBuffSummary,
   seed?: number,
-  extraEnemyMult = 1
+  extraEnemyMult = 1,
+  partyFormation?: PartyFormationMap
 ): BattleResult {
   return new BattleSimulator(
     party,
     relationships,
-    buildBattleConfig(contract, buffs, seed, extraEnemyMult)
+    buildBattleConfig(contract, buffs, seed, extraEnemyMult, partyFormation)
   ).runInstantSimulation();
 }
 
@@ -95,7 +101,8 @@ export function forecastBattleDetailed(
   buffs: StaffBuffSummary,
   runs: number,
   includeHidden = false,
-  extraEnemyMult = 1
+  extraEnemyMult = 1,
+  partyFormation?: PartyFormationMap
 ): DetailedBattleForecast {
   const target = includeHidden
     ? contract
@@ -111,7 +118,7 @@ export function forecastBattleDetailed(
   let wins = 0;
   let deaths = 0;
   for (let i = 0; i < runs; i++) {
-    const r = simulateBattle(party, target, relationships, buffs, undefined, extraEnemyMult);
+    const r = simulateBattle(party, target, relationships, buffs, undefined, extraEnemyMult, partyFormation);
     if (r.victory) wins++;
     deaths += r.fallenMercIds.length;
     endReasons[r.endReason]++;
@@ -133,8 +140,9 @@ export function forecastBattle(
   relationships: Relationship[],
   buffs: StaffBuffSummary,
   runs: number,
-  extraEnemyMult = 1
+  extraEnemyMult = 1,
+  partyFormation?: PartyFormationMap
 ): BattleForecast {
-  const detail = forecastBattleDetailed(party, contract, relationships, buffs, runs, false, extraEnemyMult);
+  const detail = forecastBattleDetailed(party, contract, relationships, buffs, runs, false, extraEnemyMult, partyFormation);
   return { runs: detail.runs, winRate: detail.winRate, avgDeaths: detail.avgDeaths };
 }

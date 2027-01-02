@@ -571,10 +571,20 @@ export interface InvasionPenalty {
   loseLootCount?: number;
 }
 
+export interface GridCoord {
+  col: number;
+  row: number;
+}
+
+/** 출격 전 3×5 아군 배치 맵 (mercId -> { col: 0..2, row: 0..4 }) */
+export type PartyFormationMap = Record<string, GridCoord>;
+
 export interface Expedition {
   id: string;
   contract: Contract;
   partyIds: string[];
+  /** 출격 시 플레이어가 지정한 3×5 전술 배치 좌표 */
+  partyFormation?: PartyFormationMap;
   /** 피로 90+ 용병을 길드장 권한으로 강행 출격시킨 ID 목록 */
   forcedMarchIds?: string[];
   /** arrived: 출격해 전투를 앞둠, returning: 이번 턴 전투를 마치고 쉬는 중 */

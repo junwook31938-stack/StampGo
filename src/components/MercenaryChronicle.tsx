@@ -6,10 +6,13 @@ import { COMBAT_TEMPERAMENTS, LOUNGE_HABITS, QUIRKS, STAT_META } from '../data/t
 import { WEAPONS } from '../data/weapons';
 import { MERC_UNAVAILABLE_LABELS } from '../rules/guildRooms';
 import { learnedPerksOf, perkEntriesOf, perkSlotCap, perkSlotCapDetail } from '../rules/perks';
+import { basicPatternFor, PATTERN_META, skillPatternFor } from '../rules/tacticalGrid';
 import { severanceOf, wageOf } from '../rules/stage';
+import { PatternMiniGrid } from './PatternMiniGrid';
 import { PerkChip } from './PerkChip';
 import { useGameStore } from '../store/useGameStore';
-import { getClassIconUrl, getRaceIconUrl } from '../utils/assetUrls';
+import { getClassIconUrl, getRaceIconUrl, getStampUrl } from '../utils/assetUrls';
+import { playPaperFlip, playStampThud, playWoodClack } from '../utils/soundFx';
 import { getVeteranBonus } from '../utils/veteranSystem';
 import { CharacterAvatar } from './CharacterAvatar';
 import { WaxSealStamp } from './WaxSealStamp';
@@ -76,6 +79,7 @@ function ActiveRoster() {
   } = useGameStore();
 
   const [hoveredTooltip, setHoveredTooltip] = useState<{ title: string; desc: string } | null>(null);
+  const [hoveredPortrait, setHoveredPortrait] = useState(false);
   const [sortBy, setSortBy] = useState<'default' | 'level' | 'kills' | 'fatigue'>('default');
   const [dismissConfirmOpen, setDismissConfirmOpen] = useState(false);
   const [dismissStampActive, setDismissStampActive] = useState(false);
@@ -125,14 +129,90 @@ function ActiveRoster() {
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
         {/* 좌측 5컬럼: 영웅 대형 양피지 카드 (성격 3~4슬롯 + 8대 스탯 2열x4행 + 무기 스킬 카드) */}
         <section className="wood-frame rounded-2xl p-2.5 lg:col-span-5">
-          <div className="parchment-board relative flex h-full flex-col justify-between gap-3 rounded-xl p-4">
+          <div className="parchment-board relative flex h-full flex-col justify-between gap-3 rounded-xl py-4 pl-7 pr-4">
+            {/* 바인더 펀치 구멍 3개 */}
+            <div className="pointer-events-none absolute inset-y-6 left-2 flex flex-col justify-between">
+              <span className="dossier-punch-hole" />
+              <span className="dossier-punch-hole" />
+              <span className="dossier-punch-hole" />
+            </div>
+
+            {/* 신상 기록부 상단 헤더 바 */}
+            <div className="-mt-1 flex items-center justify-between border-b border-dashed border-[#bfa170] pb-1.5 text-[11px] font-black tracking-wider text-[#7c5a32]">
+              <span>GUILD DOSSIER · 신상 기록부</span>
+              <span className="font-mono">NO.{merc.id.slice(-4).toUpperCase()} · Lv.{merc.level}</span>
+            </div>
+
+            {/* 우측 상단 고무도장 뱃지 */}
+            {(() => {
+              const vet = getVeteranBonus(merc);
+              const isResting =
+                merc.unavailableReason === 'leave' ||
+                merc.unavailableReason === 'medical' ||
+                merc.unavailableReason === 'rest' ||
+                merc.facility === 'clinic';
+              const isOnDuty =
+                merc.unavailableReason === 'errand' ||
+                merc.unavailableReason === 'drill';
+              const stampText =
+                vet.tier > 0
+                  ? '백전노장'
+                  : isResting
+                  ? '휴가·요양'
+                  : isOnDuty
+                  ? '임무·특훈'
+                  : '고용됨';
+              const stampColor =
+                vet.tier > 0
+                  ? 'border-amber-700 text-amber-800 bg-amber-100/70'
+                  : isResting
+                  ? 'border-sky-700 text-sky-800 bg-sky-100/70'
+                  : isOnDuty
+                  ? 'border-emerald-700 text-emerald-800 bg-emerald-100/70'
+                  : 'border-rose-700 text-rose-800 bg-rose-100/60';
+              if (vet.tier > 0) {
+                return (
+                  <img
+                    src={getStampUrl('veteran')}
+                    alt="백전노장"
+                    draggable={false}
+                    style={{ ['--stamp-rot' as string]: '-7deg' }}
+                    className="animate-stamp-slam-big pointer-events-none absolute right-2.5 top-9 z-10 h-16 w-16 select-none object-contain opacity-95 mix-blend-multiply drop-shadow-[0_2px_4px_rgba(0,0,0,0.2)]"
+                  />
+                );
+              }
+              return (
+                <div
+                  className={`pointer-events-none absolute right-3.5 top-11 z-10 -rotate-6 select-none rounded-md border-2 border-dashed px-2.5 py-0.5 text-[11px] font-black tracking-widest opacity-90 shadow-sm ${stampColor}`}
+                >
+                  {stampText}
+                </div>
+              );
+            })()}
+
             {/* 상단 프로필 헤더 */}
-            <div className="flex items-center gap-3">
-              <div className="relative flex flex-col items-center">
+            <div className="flex items-center gap-3 pr-20">
+              <div
+                className="relative flex flex-col items-center transition-transform duration-150 hover:scale-105"
+                onMouseEnter={() => setHoveredPortrait(true)}
+                onMouseLeave={() => setHoveredPortrait(false)}
+              >
+                {/* 금속 클립 SVG */}
+                <svg
+                  viewBox="0 0 24 44"
+                  className="pointer-events-none absolute -left-2 -top-3 z-20 h-9 w-5 -rotate-12 text-[#5c5146] drop-shadow"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2.8"
+                  strokeLinecap="round"
+                >
+                  <path d="M8 14v18a5 5 0 0 0 10 0V9a7 7 0 0 0-14 0v21" />
+                </svg>
                 <Crown className="-mb-1.5 z-10 h-5 w-5 fill-amber-400 text-[#160d07]" />
                 <CharacterAvatar
                   merc={merc}
                   size="lg"
+                  pose={hoveredPortrait ? 'action' : 'idle'}
                 />
                 <div className="ribbon-banner -mt-2 z-10 flex items-center gap-0.5 rounded-md px-2 py-0.5">
                   {Array.from({ length: Math.min(5, merc.level + 1) }).map((_, i) => (
@@ -407,6 +487,27 @@ function ActiveRoster() {
                 </span>
               </div>
 
+              {/* 기본 공격 · 무기 스킬 3×3 범위 도식 */}
+              {(() => {
+                const basicPat = basicPatternFor(merc.classId, weapon.style);
+                const skillPat = skillPatternFor(weapon.weaponSkill.motion);
+                return (
+                  <div className="grid grid-cols-1 gap-1.5 rounded-lg border border-[#bfa170] bg-[#f7ecd5] px-2.5 py-2 text-[#2b1a0c] sm:grid-cols-2">
+                    <div className="flex flex-col gap-1">
+                      <span className="text-[11px] font-black text-[#634624]">기본 공격 범위</span>
+                      <PatternMiniGrid pattern={basicPat} size="xs" showLabel />
+                    </div>
+                    <div className="flex flex-col gap-1 sm:border-l sm:border-dashed sm:border-[#bfa170] sm:pl-2.5">
+                      <span className="text-[11px] font-black text-[#634624]">무기 스킬 범위</span>
+                      <PatternMiniGrid pattern={skillPat} size="sm" showLabel />
+                      <span className="text-[11px] font-bold leading-snug text-stone-700">
+                        {PATTERN_META[skillPat].desc}
+                      </span>
+                    </div>
+                  </div>
+                );
+              })()}
+
               <div className="flex items-center justify-between gap-2">
                 <p className="line-clamp-1 text-xs text-amber-100/80">
                   {weapon.weaponSkill.description}
@@ -414,7 +515,10 @@ function ActiveRoster() {
                 {!merc.expeditionId && !isErrand && (
                   <select
                     value={merc.weaponId}
-                    onChange={(e) => equipWeapon(merc.id, e.target.value)}
+                    onChange={(e) => {
+                      playWoodClack();
+                      equipWeapon(merc.id, e.target.value);
+                    }}
                     className="shrink-0 rounded-md border border-amber-400/50 bg-[#1e130b] px-2 py-1 text-xs font-bold text-amber-100"
                     title="무기 즉시 교체"
                   >
@@ -479,6 +583,7 @@ function ActiveRoster() {
                       type="button"
                       disabled={!canDismiss || !canAffordSeverance || dismissStampActive}
                       onClick={() => {
+                        playStampThud();
                         setDismissStampActive(true);
                         window.setTimeout(() => {
                           dismissMercenary(merc.id);
@@ -651,7 +756,10 @@ function ActiveRoster() {
               <button
                 key={m.id}
                 type="button"
-                onClick={() => selectRosterMerc(m.id)}
+                onClick={() => {
+                  if (!active) playPaperFlip();
+                  selectRosterMerc(m.id);
+                }}
                 className={`flex min-h-[60px] shrink-0 items-center gap-2 rounded-xl border-2 px-3 py-1.5 transition ${
                   active
                     ? 'border-amber-300 bg-[#f4e4c1] text-[#23150b]'

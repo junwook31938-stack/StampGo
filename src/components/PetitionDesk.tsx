@@ -5,6 +5,7 @@ import { useGameStore } from '../store/useGameStore';
 import type { GuildPetition, Mercenary } from '../types/game';
 import { CharacterAvatar } from './CharacterAvatar';
 import { WaxSealStamp } from './WaxSealStamp';
+import { playStampThud } from '../utils/soundFx';
 
 /**
  * 현황 탭 중앙 상단에 배치되는 '오늘의 길드 결재함' 패널.
@@ -112,7 +113,10 @@ export function PetitionDesk() {
                       <button
                         type="button"
                         disabled={approveDisabled}
-                        onClick={() => resolvePetition(p.id, 'approve')}
+                        onClick={() => {
+                          playStampThud();
+                          resolvePetition(p.id, 'approve');
+                        }}
                         className={`brass-btn min-h-[38px] flex-1 rounded-lg px-2 py-1.5 text-xs font-black leading-tight ${
                           approveDisabled ? 'cursor-not-allowed opacity-55 grayscale-[0.4]' : ''
                         }`}
@@ -128,7 +132,10 @@ export function PetitionDesk() {
                     </div>
                     <button
                       type="button"
-                      onClick={() => resolvePetition(p.id, 'reject')}
+                      onClick={() => {
+                        playStampThud();
+                        resolvePetition(p.id, 'reject');
+                      }}
                       className="steel-btn min-h-[38px] w-full rounded-lg px-2 py-1.5 text-xs font-black leading-tight"
                     >
                       {p.rejectLabel} ({p.rejectEffect})

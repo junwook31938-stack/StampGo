@@ -22,6 +22,24 @@ export const ALL_ALLY_SPRITE_IDS = [
 
 export type AllySpriteId = (typeof ALL_ALLY_SPRITE_IDS)[number];
 
+/** 다키스트 던전식 기합/공격 스냅 컷 ID 변환 (`ally_garend` -> `ally_garend_action`) */
+export function allyActionSpriteId(id: AllySpriteId): string {
+  return `${id}_action`;
+}
+
+/** 다키스트 던전식 피격/방어 스냅 컷 ID 변환 (`ally_garend` -> `ally_garend_hit`) */
+export function allyHitSpriteId(id: AllySpriteId): string {
+  return `${id}_hit`;
+}
+
+export const ALL_ALLY_ACTION_SPRITE_IDS: string[] = ALL_ALLY_SPRITE_IDS.map(allyActionSpriteId);
+export const ALL_ALLY_HIT_SPRITE_IDS: string[] = ALL_ALLY_SPRITE_IDS.map(allyHitSpriteId);
+
+/** 적군 16종 기합/공격 스냅 컷 ID 변환 (`enemy_goblin_infantry` -> `enemy_goblin_infantry_action`) */
+export function enemyActionSpriteId(enemySpriteId: string): string {
+  return `${enemySpriteId}_action`;
+}
+
 /** 초기 길드원 8명(m1~m8) + 스카우트 8명(sc_1~sc_8) + 타 길드 용병(gst_*) 1:1 매핑 */
 const ALLY_SPRITE_BY_ID: Record<string, AllySpriteId> = {
   m1: 'ally_garend',

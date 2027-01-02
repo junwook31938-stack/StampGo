@@ -247,3 +247,149 @@
 .brief-note {
   animation: brief-note-anim 3.2s ease-out both;
 }
+
+/* ============================================================
+   페이퍼 스탠디(종이 인형) 보드게임 컨셉 UI 유틸리티 & 애니메이션
+   ============================================================ */
+
+/* 스탠디 슬롯에 종이 말을 꽂을 때 스프링 점프 착지 */
+@keyframes standee-drop {
+  0% {
+    opacity: 0.25;
+    transform: translateY(-18px) scale(0.84, 1.16);
+  }
+  58% {
+    opacity: 1;
+    transform: translateY(2px) scale(1.07, 0.91);
+  }
+  80% {
+    transform: translateY(-2px) scale(0.98, 1.03);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1, 1);
+  }
+}
+
+.animate-standee-drop {
+  transform-origin: center bottom;
+  animation: standee-drop 0.28s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* 전투 팝업북 / 서류 펼침 등장 */
+@keyframes page-unfold {
+  0% {
+    opacity: 0;
+    transform: perspective(1100px) rotateX(8deg) scaleY(0.94);
+  }
+  100% {
+    opacity: 1;
+    transform: perspective(1100px) rotateX(0deg) scaleY(1);
+  }
+}
+
+.animate-page-unfold {
+  transform-origin: center bottom;
+  animation: page-unfold 0.32s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+/* 대형 결재/승패 고무도장 쾅! 연출 */
+@keyframes stamp-slam-big {
+  0% {
+    opacity: 0;
+    transform: scale(2.65) rotate(var(--stamp-rot, -10deg));
+  }
+  62% {
+    opacity: 1;
+    transform: scale(0.93) rotate(var(--stamp-rot, -10deg));
+  }
+  82% {
+    opacity: 1;
+    transform: scale(1.03) rotate(var(--stamp-rot, -10deg));
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) rotate(var(--stamp-rot, -10deg));
+  }
+}
+
+.animate-stamp-slam-big {
+  animation: stamp-slam-big 0.26s cubic-bezier(0.2, 1.08, 0.32, 1) both;
+}
+
+/* 양피지 책장 넘김 페이드 */
+@keyframes dispatch-page-turn {
+  0% {
+    opacity: 0;
+  }
+  30% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 1;
+  }
+}
+
+.animate-dispatch-overlay {
+  animation: dispatch-page-turn 0.42s ease-out forwards;
+}
+
+/* 반투명 크림 마스킹 테이프 장식 */
+.paper-tape {
+  background: linear-gradient(
+    90deg,
+    rgba(247, 232, 193, 0.72) 0%,
+    rgba(255, 244, 214, 0.86) 50%,
+    rgba(242, 224, 180, 0.74) 100%
+  );
+  border-top: 1px dashed rgba(154, 118, 66, 0.45);
+  border-bottom: 1px dashed rgba(154, 118, 66, 0.45);
+  box-shadow: 0 1px 2px rgba(24, 14, 6, 0.25);
+  pointer-events: none;
+}
+
+/* 서류철 견출지(인덱스) 탭 스타일 */
+.folder-tab-active {
+  background: linear-gradient(180deg, #f8ecd0 0%, #ebd8ae 65%, #e2c892 100%);
+  color: #211306;
+  border: 3px solid #160d07;
+  border-bottom-color: #e2c892;
+  border-radius: 11px 11px 0 0;
+  box-shadow:
+    inset 0 2px 0 rgba(255, 252, 238, 0.85),
+    0 -2px 0 rgba(18, 10, 4, 0.25);
+}
+
+.folder-tab-idle {
+  background: linear-gradient(180deg, #745130 0%, #56391f 75%, #442b16 100%);
+  color: #edd8b3;
+  border: 2.5px solid #160d07;
+  border-bottom-width: 2px;
+  border-radius: 9px 9px 0 0;
+  box-shadow: inset 0 1px 0 rgba(246, 207, 134, 0.22);
+}
+
+.folder-tab-idle:hover {
+  background: linear-gradient(180deg, #875f39 0%, #654325 75%, #4f331a 100%);
+  color: #fff3da;
+}
+
+/* 원목 스탠디 받침대 홈 (파티 슬롯) */
+.wood-standee-socket {
+  background: linear-gradient(180deg, #6d4726 0%, #4b2f17 60%, #331e0e 100%);
+  border: 2px solid #1a0f07;
+  box-shadow:
+    inset 0 2px 4px rgba(12, 6, 2, 0.72),
+    inset 0 -1px 0 rgba(244, 198, 128, 0.28),
+    0 2px 0 rgba(16, 9, 4, 0.5);
+}
+
+/* 바인더 펀치 구멍 (신상 서류) */
+.dossier-punch-hole {
+  width: 11px;
+  height: 11px;
+  border-radius: 999px;
+  background: radial-gradient(circle at 35% 35%, #5c3d24 0%, #2a190d 75%, #160d07 100%);
+  border: 1.5px solid #160d07;
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.75);
+}

@@ -31,6 +31,7 @@ import type { ConsumableItem, FacilityTarget, GuildRoomState, Mercenary, StaffRo
 import { getItemIconUrl, getNpcSpriteUrl } from '../utils/assetUrls';
 import { CharacterAvatar } from './CharacterAvatar';
 import { WaxSealStamp } from './WaxSealStamp';
+import { playStampThud, playWoodClack } from '../utils/soundFx';
 
 interface PopoverState {
   roomId: string;
@@ -129,6 +130,7 @@ export function FacilityBoard() {
   const handleUseConsumable = (item: ConsumableItem, targetMercId?: string) => {
     const res = useConsumableItem(item.id, targetMercId);
     if (res.ok) {
+      playWoodClack();
       if (targetMercId) rendererRef.current?.playItemUseFx(targetMercId, item.kind);
       triggerApproveStamp();
       setItemHint(res.message ?? `${item.name} 사용 완료`);
@@ -179,6 +181,7 @@ export function FacilityBoard() {
           const targetRoom = roomsRef.current.find((r) => r.id === roomId);
           const fTarget = targetRoom ? roomToFacilityTarget(targetRoom) : null;
           if (fTarget) {
+            playWoodClack();
             assignRef.current(selectedMercIdRef.current, fTarget);
             setSelectedMercId(null);
             return;
@@ -200,8 +203,10 @@ export function FacilityBoard() {
       onMercDropToRoom: (mercId, roomId) => {
         const targetRoom = roomsRef.current.find((r) => r.id === roomId);
         const fTarget = targetRoom ? roomToFacilityTarget(targetRoom) : null;
-        if (fTarget) assignRef.current(mercId, fTarget);
-        else if (targetRoom?.type === 'forge') setModal('forge');
+        if (fTarget) {
+          playWoodClack();
+          assignRef.current(mercId, fTarget);
+        } else if (targetRoom?.type === 'forge') setModal('forge');
       },
     });
     rendererRef.current = renderer;
@@ -310,8 +315,10 @@ export function FacilityBoard() {
     if (mercId && roomId) {
       const targetRoom = guildRooms.find((r) => r.id === roomId);
       const fTarget = targetRoom ? roomToFacilityTarget(targetRoom) : null;
-      if (fTarget) assignMercenaryFacility(mercId, fTarget);
-      else if (targetRoom?.type === 'forge') setModal('forge');
+      if (fTarget) {
+        playWoodClack();
+        assignMercenaryFacility(mercId, fTarget);
+      } else if (targetRoom?.type === 'forge') setModal('forge');
     }
     setDraggingMercId(null);
   };
@@ -411,7 +418,10 @@ export function FacilityBoard() {
                       type="button"
                       disabled={gold < m.buildCost}
                       onClick={() => {
-                        if (buildGuildRoom(activeRoom.id, rt)) setPopover(null);
+                        if (buildGuildRoom(activeRoom.id, rt)) {
+                          playStampThud();
+                          setPopover(null);
+                        }
                       }}
                       className="flex w-full items-center justify-between rounded-xl border-2 border-[#160d07] bg-[#f4e5c4] px-2.5 py-2 text-left text-[#23150b] transition hover:brightness-105 disabled:opacity-45"
                     >
@@ -452,7 +462,10 @@ export function FacilityBoard() {
                     type="button"
                     disabled={gold < GUILD_ROOM_META[activeRoom.type].upgradeCosts[activeRoom.level - 1]}
                     onClick={() => {
-                      if (upgradeGuildRoom(activeRoom.id)) setPopover(null);
+                      if (upgradeGuildRoom(activeRoom.id)) {
+                        playStampThud();
+                        setPopover(null);
+                      }
                     }}
                     className="brass-btn flex min-h-[40px] w-full items-center justify-center gap-1.5 rounded-xl font-black disabled:opacity-40"
                   >
@@ -526,7 +539,10 @@ export function FacilityBoard() {
                       <button
                         type="button"
                         disabled={gold < 50}
-                        onClick={() => mediateConflict(rel.id)}
+                        onClick={() => {
+                          playStampThud();
+                          mediateConflict(rel.id);
+                        }}
                         className="brass-btn rounded-lg px-2.5 py-1 text-xs font-black disabled:opacity-40"
                       >
                         중재 -50G
@@ -549,6 +565,7 @@ export function FacilityBoard() {
                     key={slot.roleId}
                     onClick={() => {
                       if (selectedMercId) {
+                        playWoodClack();
                         assignMercenaryFacility(selectedMercId, slot.roleId);
                         setSelectedMercId(null);
                       }
@@ -626,6 +643,7 @@ export function FacilityBoard() {
                     title={tooltip}
                     onClick={() => {
                       if (applyGuildCare(selectedMerc.id, action.id).ok) {
+                        playStampThud();
                         triggerApproveStamp();
                       }
                     }}
@@ -854,6 +872,7 @@ export function FacilityBoard() {
                 disabled={ctxBlocksMove}
                 title={moveDisabledTitle}
                 onClick={() => {
+                  playWoodClack();
                   assignMercenaryFacility(contextMerc.id, 'TRAINING');
                   setContextMenu(null);
                 }}
@@ -866,6 +885,7 @@ export function FacilityBoard() {
                 disabled={ctxBlocksMove}
                 title={moveDisabledTitle}
                 onClick={() => {
+                  playWoodClack();
                   assignMercenaryFacility(contextMerc.id, 'CLINIC');
                   setContextMenu(null);
                 }}
@@ -878,6 +898,7 @@ export function FacilityBoard() {
                 disabled={ctxBlocksMove}
                 title={moveDisabledTitle}
                 onClick={() => {
+                  playWoodClack();
                   assignMercenaryFacility(contextMerc.id, 'LOUNGE');
                   setContextMenu(null);
                 }}
@@ -917,6 +938,7 @@ export function FacilityBoard() {
                       title={tooltip}
                       onClick={() => {
                         if (applyGuildCare(contextMerc.id, action.id).ok) {
+                          playStampThud();
                           triggerApproveStamp();
                         }
                         setContextMenu(null);

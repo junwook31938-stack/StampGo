@@ -11,10 +11,13 @@ import {
   perkSlotCap,
   perkSlotCapDetail,
 } from '../rules/perks';
+import { skillPatternFor } from '../rules/tacticalGrid';
 import { useGameStore } from '../store/useGameStore';
 import type { RewardOption } from '../types/game';
 import { getStampUrl, getWeaponSpriteUrl } from '../utils/assetUrls';
+import { playStampThud } from '../utils/soundFx';
 import { CharacterAvatar } from './CharacterAvatar';
+import { PatternMiniGrid } from './PatternMiniGrid';
 
 /** 이긴 뒤 세 가지 보상 가운데 하나를 고른다. 무기는 누구에게 줄지까지 이어서 정한다 */
 export function RewardPicker() {
@@ -37,6 +40,8 @@ export function RewardPicker() {
         title: w.name,
         sub: `${w.groupLabel} · 공격 +${w.atkBonus}`,
         perk,
+        weaponSkillName: w.weaponSkill.name,
+        skillPattern: skillPatternFor(w.weaponSkill.motion),
         disabled: false,
         disabledReason: undefined as string | undefined,
         cardTitle: undefined as string | undefined,
@@ -187,7 +192,14 @@ export function RewardPicker() {
               type="button"
               disabled={c.disabled}
               title={c.cardTitle}
-              onClick={() => (o.kind === 'weapon' ? setWeaponIndex(i) : takeReward(i))}
+              onClick={() => {
+                if (o.kind === 'weapon') {
+                  setWeaponIndex(i);
+                } else {
+                  playStampThud();
+                  takeReward(i);
+                }
+              }}
               className={`parchment-card flex flex-col items-center gap-1 rounded-2xl border-[3px] p-4 text-center transition ${
                 c.disabled
                   ? 'cursor-not-allowed border-[#8c6b3d] opacity-60'
@@ -210,6 +222,12 @@ export function RewardPicker() {
               <span className="mt-1 w-full rounded-lg bg-amber-200 px-2 py-1 text-base font-black">
                 {c.perk.icon} {c.perk.name}
               </span>
+              {c.skillPattern && c.weaponSkillName && (
+                <div className="mt-1 flex w-full flex-col items-center gap-1 rounded-lg border border-[#bfa170] bg-[#fbf1da] px-2 py-1.5">
+                  <span className="text-xs font-black text-[#4d351d]">스킬: {c.weaponSkillName}</span>
+                  <PatternMiniGrid pattern={c.skillPattern} size="sm" showLabel />
+                </div>
+              )}
               <span className="text-sm font-bold leading-snug text-stone-800">{c.perk.desc}</span>
             </button>
           );
@@ -224,7 +242,10 @@ export function RewardPicker() {
               <button
                 key={m.id}
                 type="button"
-                onClick={() => takeReward(weaponIndex, m.id)}
+                onClick={() => {
+                  playStampThud();
+                  takeReward(weaponIndex, m.id);
+                }}
                 className="parchment-card flex items-center gap-1.5 rounded-xl p-1.5 text-left hover:ring-2 hover:ring-amber-500"
               >
                 <CharacterAvatar merc={m} size="xs" shape="circle" />
@@ -239,7 +260,10 @@ export function RewardPicker() {
           </div>
           <button
             type="button"
-            onClick={() => takeReward(weaponIndex)}
+            onClick={() => {
+              playStampThud();
+              takeReward(weaponIndex);
+            }}
             className="steel-btn mt-2 min-h-[40px] w-full rounded-xl text-sm font-black"
           >
             지금은 무기고에 넣어 두기

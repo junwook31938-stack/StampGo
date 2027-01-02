@@ -66,6 +66,7 @@ import type {
   FacilitySlot,
   FacilityTarget,
   FallenMercenary,
+  GridCoord,
   GuildCareActionId,
   GuildPetition,
   GuildRoomState,
@@ -74,6 +75,7 @@ import type {
   Mercenary,
   MercenaryStats,
   MercUnavailableReason,
+  PartyFormationMap,
   Relationship,
   RewardOption,
   StaffRole,
@@ -703,9 +705,14 @@ interface GameState {
   showMainMenu: boolean;
   /** 상점에서 사 두고 아직 쓰지 않은 보급품 */
   consumableBag: ConsumableItem[];
+  /** 출격 전 3×5 전술 보드 배치 (mercId -> { col, row }) */
+  partyFormation: PartyFormationMap;
 
   // Actions
   setShowMainMenu: (show: boolean) => void;
+  setPartyFormationCell: (mercId: string, coord: GridCoord) => void;
+  setPartyFormation: (formation: PartyFormationMap) => void;
+  resetPartyFormation: () => void;
   useConsumableItem: (itemId: string, targetMercId?: string) => { ok: boolean; message?: string };
   setActiveTab: (tab: MainTab) => void;
   setModal: (modal: GameState['modal']) => void;
@@ -1009,6 +1016,7 @@ function createInitialState(): GameData {
     freeAdviseTurn: 0,
     showMainMenu: true,
     consumableBag: [],
+    partyFormation: {},
   };
 }
 
@@ -1037,8 +1045,30 @@ export const useGameStore = create<GameState>()(
     (set, get) => ({
   ...createInitialState(),
 
-  newGame: () => set({ ...createInitialState(), showMainMenu: false, consumableBag: [] }),
+  newGame: () => set({ ...createInitialState(), showMainMenu: false, consumableBag: [], partyFormation: {} }),
   setShowMainMenu: (showMainMenu) => set({ showMainMenu }),
+  setPartyFormationCell: (mercId, coord) =>
+    set((state) => {
+      const clamped: GridCoord = {
+        col: Math.max(0, Math.min(2, coord.col)),
+        row: Math.max(0, Math.min(2, coord.row)),
+      };
+      const next: PartyFormationMap = { ...state.partyFormation };
+      const prevCoord = next[mercId];
+      // 같은 칸에 이미 다른 아군이 있으면 서로 자리를 맞바꾼다
+      const occupantId = Object.keys(next).find(
+        (id) => id !== mercId && state.partyIds.includes(id) && next[id]?.col === clamped.col && next[id]?.row === clamped.row
+      );
+      if (occupantId && prevCoord) {
+        next[occupantId] = { col: prevCoord.col, row: prevCoord.row };
+      } else if (occupantId) {
+        delete next[occupantId];
+      }
+      next[mercId] = clamped;
+      return { partyFormation: next };
+    }),
+  setPartyFormation: (partyFormation) => set({ partyFormation }),
+  resetPartyFormation: () => set({ partyFormation: {} }),
   setActiveTab: (activeTab) => set({ activeTab }),
   setModal: (modal) => set({ modal }),
   selectContract: (selectedContractId) =>
@@ -1047,6 +1077,7 @@ export const useGameStore = create<GameState>()(
       activeTab: 'contracts',
       // 의뢰마다 보낼 수 있는 자리가 다르다
       partyIds: state.partyIds.slice(0, state.contracts.find((c) => c.id === selectedContractId)?.slots),
+      partyFormation: {},
     })),
   selectRosterMerc: (selectedRosterMercId) => set({ selectedRosterMercId }),
 
@@ -1571,10 +1602,17 @@ export const useGameStore = create<GameState>()(
       const sealRes = evaluateReadinessSeal(partyMembers, contract, state.relationships, buffs);
 
       const expId = `exp_${Date.now()}_${Math.floor(Math.random() * 1000)}`;
+      const formationCopy: PartyFormationMap = {};
+      for (const id of availablePartyIds) {
+        if (state.partyFormation[id]) {
+          formationCopy[id] = { ...state.partyFormation[id] };
+        }
+      }
       const newExp: Expedition = {
         id: expId,
         contract: withEventPower(contract, state.upcomingEvents),
         partyIds: availablePartyIds,
+        partyFormation: Object.keys(formationCopy).length > 0 ? formationCopy : undefined,
         forcedMarchIds: forced.map((m) => m.id),
         phase: 'arrived',
         turnsRemaining: 0,

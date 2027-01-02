@@ -5,7 +5,10 @@ import { SdAvatar, type SdAvatarProps } from './SdAvatar';
 type MercLook = Pick<Mercenary, 'id' | 'name' | 'raceId' | 'classId'> &
   Partial<Pick<Mercenary, 'personality' | 'fatigue' | 'injury' | 'facility' | 'weaponId'>>;
 
-type CharacterAvatarProps = Pick<SdAvatarProps, 'size' | 'shape' | 'framing' | 'grayscale' | 'chemiMode'> & {
+type CharacterAvatarProps = Pick<
+  SdAvatarProps,
+  'size' | 'shape' | 'framing' | 'grayscale' | 'chemiMode' | 'pose'
+> & {
   merc: MercLook;
 };
 

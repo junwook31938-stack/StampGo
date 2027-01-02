@@ -9,12 +9,15 @@ import {
   weaponSellPrice,
 } from '../rules/shop';
 import { computeWorldEventModifiers } from '../rules/worldEvents';
+import { skillPatternFor } from '../rules/tacticalGrid';
 import { useGameStore } from '../store/useGameStore';
 import type { LootItem, Mercenary, ShopOffer } from '../types/game';
 import { getItemIconUrl, getNpcSpriteUrl, getWeaponSpriteUrl } from '../utils/assetUrls';
 import { CharacterAvatar } from './CharacterAvatar';
+import { PatternMiniGrid } from './PatternMiniGrid';
 import { PerkChip } from './PerkChip';
 import { WaxSealStamp } from './WaxSealStamp';
+import { playPaperFlip, playStampThud } from '../utils/soundFx';
 
 type ShopTab = 'buy' | 'sell' | 'merc';
 
@@ -203,7 +206,10 @@ export function ShopModal() {
                 <button
                   key={id}
                   type="button"
-                  onClick={() => setTab(id)}
+                  onClick={() => {
+                    if (!active) playPaperFlip();
+                    setTab(id);
+                  }}
                   className={`flex min-h-[42px] items-center gap-1.5 rounded-xl border-2 px-4 py-1.5 text-sm font-black transition ${
                     active
                       ? 'border-[#160d07] bg-[#4d351d] text-amber-100 shadow-[0_2px_0_#160d07]'
@@ -259,16 +265,27 @@ export function ShopModal() {
                           <p className="mt-0.5 text-xs font-bold leading-snug text-stone-700">
                             {offer.desc}
                           </p>
-                          {offer.kind === 'weapon' && offer.weaponId && WEAPONS[offer.weaponId] && (
-                            <div className="mt-1 flex flex-wrap gap-1.5 text-xs font-black text-[#5c3e1e]">
-                              <span className="rounded bg-[#efe0be] px-1.5 py-0.5">
-                                ATK +{WEAPONS[offer.weaponId].atkBonus}
-                              </span>
-                              {WEAPONS[offer.weaponId].perk && (
-                                <PerkChip id={WEAPONS[offer.weaponId].perk!} />
-                              )}
-                            </div>
-                          )}
+                          {offer.kind === 'weapon' && offer.weaponId && WEAPONS[offer.weaponId] && (() => {
+                            const w = WEAPONS[offer.weaponId!];
+                            return (
+                              <div className="mt-1 flex flex-wrap items-center gap-1.5 text-xs font-black text-[#5c3e1e]">
+                                <span className="rounded bg-[#efe0be] px-1.5 py-0.5">
+                                  ATK +{w.atkBonus}
+                                </span>
+                                {w.perk && <PerkChip id={w.perk} />}
+                                <span className="inline-flex flex-wrap items-center gap-1 rounded border border-[#bfa170] bg-[#fbf1da] px-1.5 py-0.5">
+                                  <span className="text-[11px] font-black text-[#4d351d]">
+                                    {w.weaponSkill.name}
+                                  </span>
+                                  <PatternMiniGrid
+                                    pattern={skillPatternFor(w.weaponSkill.motion)}
+                                    size="xs"
+                                    showLabel
+                                  />
+                                </span>
+                              </div>
+                            );
+                          })()}
                         </div>
                       </div>
 
@@ -284,7 +301,10 @@ export function ShopModal() {
                         <button
                           type="button"
                           disabled={!canBuy}
-                          onClick={() => buyShopOffer(offer.id)}
+                          onClick={() => {
+                            playStampThud();
+                            buyShopOffer(offer.id);
+                          }}
                           className="brass-btn shrink-0 rounded-xl px-3.5 py-2 text-xs font-black disabled:cursor-not-allowed disabled:opacity-45"
                         >
                           {offer.sold
@@ -312,7 +332,10 @@ export function ShopModal() {
                     <button
                       type="button"
                       disabled={lootBag.length === 0}
-                      onClick={() => sellAllLoot()}
+                      onClick={() => {
+                        playStampThud();
+                        sellAllLoot();
+                      }}
                       className="brass-btn rounded-xl px-3.5 py-1.5 text-xs font-black disabled:cursor-not-allowed disabled:opacity-45"
                     >
                       💰 장물 일괄 매각
@@ -356,7 +379,10 @@ export function ShopModal() {
                                 </span>
                                 <button
                                   type="button"
-                                  onClick={() => sellLootItem(item.id)}
+                                  onClick={() => {
+                                    playStampThud();
+                                    sellLootItem(item.id);
+                                  }}
                                   className="rounded-lg border-2 border-[#160d07] bg-[#5c3e1e] px-2.5 py-1 text-xs font-black text-amber-100 hover:brightness-110"
                                 >
                                   매각
@@ -415,7 +441,10 @@ export function ShopModal() {
                                 </span>
                                 <button
                                   type="button"
-                                  onClick={() => sellArmoryWeapon(weaponId)}
+                                  onClick={() => {
+                                    playStampThud();
+                                    sellArmoryWeapon(weaponId);
+                                  }}
                                   className="rounded-lg border-2 border-[#160d07] bg-[#5c3e1e] px-2.5 py-1 text-xs font-black text-amber-100 hover:brightness-110"
                                 >
                                   매각
@@ -554,6 +583,7 @@ export function ShopModal() {
                                 type="button"
                                 disabled={!canSell}
                                 onClick={() => {
+                                  playStampThud();
                                   sellMercenary(m.id, buyerGuild);
                                   setConfirmMercId(null);
                                 }}

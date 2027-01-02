@@ -2,9 +2,11 @@ import { useEffect, useState } from 'react';
 import { X } from 'lucide-react';
 import { CLASSES } from '../data/classes';
 import { WEAPONS } from '../data/weapons';
+import { skillPatternFor } from '../rules/tacticalGrid';
 import { useGameStore } from '../store/useGameStore';
 import { getWeaponSpriteUrl } from '../utils/assetUrls';
 import { CharacterAvatar } from './CharacterAvatar';
+import { PatternMiniGrid } from './PatternMiniGrid';
 import { PerkChip } from './PerkChip';
 
 /** 무기고: 길드가 가진 무기를 살펴보고 누구에게 쥐여 줄지 정한다 */
@@ -64,12 +66,15 @@ export function HeirloomForgeModal() {
                   }`}
                 >
                   <img src={getWeaponSpriteUrl(w.spriteKey ?? '')} alt="" className="h-12 w-12 shrink-0 object-contain" />
-                  <span className="min-w-0 text-xs font-bold">
+                  <span className="min-w-0 flex-1 text-xs font-bold">
                     <span className="block font-black">{w.name}</span>
                     <span className="block text-stone-700">
                       공격 +{w.atkBonus} · {users.length > 0 ? users.map((m) => m.name).join(', ') : '보관 중'}
                     </span>
-                    {w.perk && <PerkChip id={w.perk} />}
+                    <span className="mt-0.5 flex flex-wrap items-center gap-1">
+                      {w.perk && <PerkChip id={w.perk} />}
+                      <PatternMiniGrid pattern={skillPatternFor(w.weaponSkill.motion)} size="xs" showLabel />
+                    </span>
                   </span>
                 </button>
               );
@@ -79,9 +84,12 @@ export function HeirloomForgeModal() {
           <div>
             <h3 className="text-base font-black">{weapon.name}</h3>
             <p className="text-xs font-bold text-stone-700">{weapon.description}</p>
-            <p className="mt-1 text-xs font-bold">
-              무기 스킬 [{weapon.weaponSkill.name}]: {weapon.weaponSkill.description}
-            </p>
+            <div className="mt-1.5 flex flex-wrap items-center gap-2 rounded-lg border border-[#bfa170] bg-[#fbf1da] px-2.5 py-1.5 text-xs font-bold">
+              <span className="flex-1">
+                무기 스킬 [{weapon.weaponSkill.name}]: {weapon.weaponSkill.description}
+              </span>
+              <PatternMiniGrid pattern={skillPatternFor(weapon.weaponSkill.motion)} size="xs" showLabel />
+            </div>
             <h4 className="mb-1 mt-3 text-sm font-black">누구에게 건넬까요?</h4>
             <div className="space-y-1.5">
               {roster.map((m) => {

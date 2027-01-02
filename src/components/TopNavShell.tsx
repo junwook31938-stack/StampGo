@@ -9,6 +9,8 @@ import {
   SlidersHorizontal,
   Store,
   Telescope,
+  Volume2,
+  VolumeX,
 } from 'lucide-react';
 import { isMercAvailableForSortie } from '../rules/guildRooms';
 import { isStageBossUnlocked } from '../rules/raid';
@@ -16,6 +18,13 @@ import { STAGE_1 } from '../rules/stage';
 import { useDevModeStore } from '../store/useDevModeStore';
 import { useGameStore } from '../store/useGameStore';
 import type { MainTab } from '../types/game';
+import {
+  isSfxMuted,
+  playPaperFlip,
+  playStampThud,
+  subscribeSfxMuted,
+  toggleSfxMuted,
+} from '../utils/soundFx';
 import { AvatarDebugModal } from './AvatarDebugModal';
 import { DevToolsModal } from './DevToolsModal';
 import { HoldButton } from './HoldButton';
@@ -55,6 +64,9 @@ export function TopNavShell({ children, onOpenFinalePreview }: TopNavShellProps)
   const devEnabled = useDevModeStore((s) => s.enabled);
   const [avatarDebugOpen, setAvatarDebugOpen] = useState(false);
   const [devModalOpen, setDevModalOpen] = useState(false);
+  const [muted, setMuted] = useState(() => isSfxMuted());
+
+  useEffect(() => subscribeSfxMuted(setMuted), []);
 
   useEffect(() => {
     if (!toast) return;
@@ -111,11 +123,14 @@ export function TopNavShell({ children, onOpenFinalePreview }: TopNavShellProps)
               <button
                 key={tab.id}
                 type="button"
-                onClick={() => setActiveTab(tab.id)}
-                className={`relative min-h-[46px] whitespace-nowrap rounded-t-xl rounded-b-md border-[2.5px] px-4 py-1.5 text-sm font-black tracking-wider transition xl:px-5 xl:text-base ${
+                onClick={() => {
+                  if (!active) playPaperFlip();
+                  setActiveTab(tab.id);
+                }}
+                className={`relative min-h-[46px] whitespace-nowrap rounded-t-xl rounded-b-md px-4 text-sm font-black tracking-wider transition xl:px-5 xl:text-base ${
                   active
-                    ? 'border-[#160d07] bg-gradient-to-b from-[#f7ebd0] to-[#e4cb99] text-[#24160b] shadow-[inset_0_2px_0_rgba(255,255,255,0.85),0_3px_0_#160d07]'
-                    : 'border-[#160d07] bg-gradient-to-b from-[#6c4a2e] to-[#4e341e] text-[#e8d4b2] hover:brightness-110'
+                    ? 'folder-tab-active -mb-[3px] pb-2 pt-1.5 text-[#24160b]'
+                    : 'folder-tab-idle py-1.5 text-[#e8d4b2] hover:brightness-110'
                 }`}
               >
                 {tab.label}
@@ -159,7 +174,10 @@ export function TopNavShell({ children, onOpenFinalePreview }: TopNavShellProps)
 
           <button
             type="button"
-            onClick={() => setModal('scout')}
+            onClick={() => {
+              playPaperFlip();
+              setModal('scout');
+            }}
             className="flex min-h-[46px] items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border-[2.5px] border-[#160d07] bg-gradient-to-b from-[#8b6844] to-[#5e4228] px-3 text-sm font-black text-[#faeacc] shadow-[0_3px_0_#160d07] hover:brightness-110"
             title="SCOUT / BLACK MARKET"
           >
@@ -169,7 +187,10 @@ export function TopNavShell({ children, onOpenFinalePreview }: TopNavShellProps)
 
           <button
             type="button"
-            onClick={() => setModal('shop')}
+            onClick={() => {
+              playPaperFlip();
+              setModal('shop');
+            }}
             className="relative flex min-h-[46px] items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border-[2.5px] border-[#160d07] bg-gradient-to-b from-[#8b6844] to-[#5e4228] px-3 text-sm font-black text-[#faeacc] shadow-[0_3px_0_#160d07] hover:brightness-110"
             title="길드 상점 · 암시장 교역소"
           >
@@ -187,12 +208,29 @@ export function TopNavShell({ children, onOpenFinalePreview }: TopNavShellProps)
 
           <button
             type="button"
-            onClick={() => setModal('forge')}
+            onClick={() => {
+              playPaperFlip();
+              setModal('forge');
+            }}
             className="flex min-h-[46px] items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border-[2.5px] border-[#160d07] bg-gradient-to-b from-[#8b6844] to-[#5e4228] px-3 text-sm font-black text-[#faeacc] shadow-[0_3px_0_#160d07] hover:brightness-110"
             title="길드가 가진 무기를 나눠 줍니다"
           >
             <Hammer className="h-4 w-4 shrink-0" />
             <span className="hidden xl:inline">무기고</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => toggleSfxMuted()}
+            title={muted ? '효과음 켜기' : '효과음 끄기'}
+            aria-label={muted ? '효과음 켜기' : '효과음 끄기'}
+            className={`flex min-h-[46px] w-[46px] shrink-0 items-center justify-center rounded-xl border-[2.5px] border-[#160d07] shadow-[0_3px_0_#160d07] hover:brightness-110 ${
+              muted
+                ? 'bg-gradient-to-b from-[#5d4638] to-[#3f2e24] text-stone-300'
+                : 'bg-gradient-to-b from-[#8b6844] to-[#5e4228] text-amber-200'
+            }`}
+          >
+            {muted ? <VolumeX className="h-4 w-4 shrink-0" /> : <Volume2 className="h-4 w-4 shrink-0" />}
           </button>
 
           <div className="hidden shrink-0 items-center gap-2 whitespace-nowrap rounded-xl border-[2.5px] border-[#160d07] bg-[#24160d] px-3.5 py-2 sm:flex">
@@ -221,7 +259,10 @@ export function TopNavShell({ children, onOpenFinalePreview }: TopNavShellProps)
             </button>
           ) : (
             <HoldButton
-              onHold={endTurn}
+              onHold={() => {
+                playStampThud();
+                endTurn();
+              }}
               title={`꾹 누르면 ${turn}턴을 마칩니다`}
               className="steel-btn ml-1 min-h-[48px] shrink-0 whitespace-nowrap rounded-xl px-3.5"
             >
