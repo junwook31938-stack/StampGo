@@ -1,13 +1,14 @@
 import { useState } from 'react';
-import { ArrivalModal } from './components/ArrivalModal';
 import { AssembleView } from './components/AssembleView';
 import { BattleView } from './components/BattleView';
 import { FacilityBoard } from './components/FacilityBoard';
 import { GuildMapView } from './components/GuildMapView';
+import { GuildReportModal } from './components/GuildReportModal';
 import { HeirloomForgeModal } from './components/HeirloomForgeModal';
 import { MercenaryChronicle } from './components/MercenaryChronicle';
 import { PartyBuilder } from './components/PartyBuilder';
 import { ScoutMarketModal } from './components/ScoutMarketModal';
+import { StageResultView } from './components/StageResultView';
 import { StatusDashboardView } from './components/StatusDashboardView';
 import { TopNavShell } from './components/TopNavShell';
 import { useGameStore } from './store/useGameStore';
@@ -17,16 +18,20 @@ const ENABLE_WORLD_MAP = false;
 
 export default function App() {
   const activeTab = useGameStore((state) => state.activeTab);
-  const turn = useGameStore((state) => state.turn);
-  const maxTurns = useGameStore((state) => state.maxTurns);
-  const watchingExpeditionId = useGameStore((state) => state.watchingExpeditionId);
+  const stageStatus = useGameStore((state) => state.stageStatus);
+  const fighting = useGameStore((state) => state.expeditions.find((e) => e.phase === 'arrived'));
   const [finalePreview, setFinalePreview] = useState(false);
 
-  if (watchingExpeditionId) {
-    return <BattleView />;
+  // 도장을 찍으면 바로 전투로 넘어가고, 전투를 마칠 때까지 머문다 (새로 고쳐도 같은 전투로 돌아온다)
+  if (fighting) {
+    return <BattleView key={fighting.id} expedition={fighting} />;
   }
 
-  if (finalePreview || turn >= maxTurns) {
+  if (stageStatus !== 'playing') {
+    return <StageResultView />;
+  }
+
+  if (finalePreview) {
     return <AssembleView onBack={() => setFinalePreview(false)} />;
   }
 
@@ -37,8 +42,7 @@ export default function App() {
       {activeTab === 'guild' && <FacilityBoard />}
       {activeTab === 'roster' && <MercenaryChronicle />}
 
-      {/* 대형 모달 3종 */}
-      <ArrivalModal />
+      <GuildReportModal />
       <ScoutMarketModal />
       <HeirloomForgeModal />
     </TopNavShell>

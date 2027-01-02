@@ -3,7 +3,9 @@ import { Crown, Flame, Skull, Sparkles, Star, Sword } from 'lucide-react';
 import { CLASSES } from '../data/classes';
 import { RACES } from '../data/races';
 import { COMBAT_TEMPERAMENTS, LOUNGE_HABITS, QUIRKS, STAT_META } from '../data/traits';
-import { WEAPONS, WEAPON_LIST } from '../data/weapons';
+import { WEAPONS } from '../data/weapons';
+import { perksOf } from '../rules/perks';
+import { PerkChip } from './PerkChip';
 import { useGameStore } from '../store/useGameStore';
 import { getClassIconUrl, getRaceIconUrl } from '../utils/assetUrls';
 import { getVeteranBonus } from '../utils/veteranSystem';
@@ -16,7 +18,43 @@ import { CharacterAvatar } from './CharacterAvatar';
  * - 무기 카드: [무기 스킬명 · 쿨타임 · 상태 태그] 표시 및 빠른 교체
  */
 export function MercenaryChronicle() {
-  const { roster, relationships, selectedRosterMercId, selectRosterMerc, equipWeapon } =
+  const hasRoster = useGameStore((s) => s.roster.length > 0);
+  const fallen = useGameStore((s) => s.fallen);
+  return (
+    <div className="flex flex-col gap-4">
+      {hasRoster ? (
+        <ActiveRoster />
+      ) : (
+        <div className="parchment-card mx-auto rounded-xl px-6 py-8 text-sm font-black">
+          남은 용병이 없습니다. 상단 스카우트에서 새 용병을 고용하세요.
+        </div>
+      )}
+      {fallen.length > 0 && (
+        <section className="parchment-board mx-auto w-full max-w-7xl rounded-2xl p-4">
+          <h2 className="mb-2 text-sm font-black text-[#4d351d]">떠난 용병 ({fallen.length}명)</h2>
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-4">
+            {fallen.map((f) => (
+              <div key={f.merc.id} className="parchment-card flex items-center gap-2.5 rounded-xl p-2">
+                <CharacterAvatar merc={f.merc} size="xs" shape="circle" />
+                <div className="min-w-0 text-xs">
+                  <div className="font-black">
+                    {f.merc.name} Lv.{f.merc.level} ({f.fate === 'dead' ? '사망' : '은퇴'})
+                  </div>
+                  <div className="truncate font-bold text-stone-600" title={f.cause}>
+                    {f.turn}턴 {f.cause}
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
+    </div>
+  );
+}
+
+function ActiveRoster() {
+  const { roster, relationships, selectedRosterMercId, selectRosterMerc, equipWeapon, armory } =
     useGameStore();
 
   const [hoveredTooltip, setHoveredTooltip] = useState<{ title: string; desc: string } | null>(null);
@@ -255,6 +293,12 @@ export function MercenaryChronicle() {
               </div>
             </div>
 
+            <div className="flex w-full flex-wrap gap-1">
+              {perksOf(merc).map((id) => (
+                <PerkChip key={id} id={id} />
+              ))}
+            </div>
+
             {/* 하단 장착 무기 / 유품 & 무기 고유 스킬 배너 */}
             <div className="relative w-full space-y-2 rounded-xl border-[3px] border-[#160d07] bg-gradient-to-r from-[#4b3114] via-[#6b461d] to-[#4b3114] p-3 text-amber-100 shadow-inner">
               <div className="flex items-center justify-between gap-2">
@@ -296,7 +340,7 @@ export function MercenaryChronicle() {
                     className="shrink-0 rounded-md border border-amber-400/50 bg-[#1e130b] px-1.5 py-0.5 text-[10px] font-bold text-amber-100"
                     title="무기 즉시 교체"
                   >
-                    {WEAPON_LIST.map((w) => (
+                    {[...new Set([merc.weaponId, ...armory])].map((id) => WEAPONS[id]).map((w) => (
                       <option key={w.id} value={w.id}>
                         {w.name} ({w.weaponSkill.name})
                       </option>

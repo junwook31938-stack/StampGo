@@ -207,6 +207,15 @@ export function AvatarDebugModal({ open, onClose }: AvatarDebugModalProps) {
           <div className="flex flex-col gap-3 lg:col-span-4">
             {activeMerc && (
               <div className="parchment-card flex flex-col items-center gap-2 rounded-2xl p-4">
+                {/* 만화 효과는 게임에서 상호작용할 때만 나오므로 여기서만 미리 보여 준다 */}
+                {currentRecipe?.comicFxId && (
+                  <img
+                    src={getAvatarPartUrl(currentRecipe.comicFxId)}
+                    alt="만화 효과 미리보기"
+                    title="상호작용할 때만 머리 위에 나타납니다"
+                    className="-mb-3 h-14 w-14 object-contain"
+                  />
+                )}
                 <SdAvatar
                   id={activeMerc.id}
                   raceId={activeMerc.raceId}

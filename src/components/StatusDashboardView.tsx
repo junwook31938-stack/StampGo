@@ -1,4 +1,3 @@
-import { useEffect, useState } from 'react';
 import {
   AlertTriangle,
   Beer,
@@ -9,21 +8,14 @@ import {
   Hammer,
   ScrollText,
   Send,
-  ShieldAlert,
   Sparkles,
   Swords,
-  X,
 } from 'lucide-react';
+import { STAGE_1, nextPayday, totalWages } from '../rules/stage';
 import { useGameStore } from '../store/useGameStore';
-import type { Expedition, ExpeditionMidEvent, Mercenary } from '../types/game';
+import type { Expedition, Mercenary } from '../types/game';
 import { getMapMarkerUrl, getSealUrl } from '../utils/assetUrls';
 import { CharacterAvatar } from './CharacterAvatar';
-
-interface ActiveMidEventModal {
-  expeditionId: string;
-  expeditionTitle: string;
-  event: ExpeditionMidEvent;
-}
 
 const EVENT_ICON_MAP = {
   plague: 'map_event_plague',
@@ -36,7 +28,7 @@ const EVENT_ICON_MAP = {
 /**
  * 시안(착수한 의뢰 콤팩트.png) 기반 메인 탭 1 [현황] 3단 대시보드:
  * - 좌측(25%): 길드 일지 (턴별 로그 피드)
- * - 중앙(50%): 착수한 의뢰 (콤팩트 1줄 마차 진행 트랙 + 중간 돌발 이벤트 핀 + 도착 배지)
+ * - 중앙(50%): 착수한 의뢰 (이번 턴에 처리한 의뢰와 결과)
  * - 우측(25%): 대륙 사건 예고 (날씨·징조 배너 + 사건 카드 리스트)
  * - 스태프 5인 패널 제외 (길드 본부 탭에서만 관리)
  */
@@ -46,24 +38,22 @@ export function StatusDashboardView() {
     roster,
     eventFeed,
     upcomingEvents,
-    lastSettled,
     gold,
     setActiveTab,
-    setModal,
-    resolveExpeditionMidEvent,
-    dismissLastSettled,
+    turn,
+    contracts,
+    unpaidStreak,
   } = useGameStore();
 
-  const [activeMidModal, setActiveMidModal] = useState<ActiveMidEventModal | null>(null);
-
-  useEffect(() => {
-    if (!activeMidModal) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setActiveMidModal(null);
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [activeMidModal]);
+  const wages = totalWages(roster);
+  const payTurn = nextPayday(turn);
+  const short = gold < wages;
+  const bossOnBoard = contracts.some((c) => c.kind === 'stageboss');
+  const bossText = bossOnBoard
+    ? `지금 출격할 수 있습니다 (${STAGE_1.endTurn}턴까지)`
+    : turn < STAGE_1.boss.from
+    ? `${STAGE_1.boss.from}턴에 의뢰가 나옵니다 (${STAGE_1.boss.from - turn}턴 남음)`
+    : '이번 턴에 패했습니다. 다음 턴에 다시 도전할 수 있습니다';
 
   const getLogIcon = (text: string, tone: string) => {
     if (tone === 'arrival' || text.includes('ARRIVED') || text.includes('도착')) {
@@ -87,185 +77,30 @@ export function StatusDashboardView() {
     return <Swords className="h-4 w-4 shrink-0 text-stone-700" />;
   };
 
-  const renderExpeditionRow = (exp: Expedition, index: number) => {
+  const renderExpeditionRow = (exp: Expedition) => {
     const party = exp.partyIds
       .map((id) => roster.find((m) => m.id === id))
       .filter((m): m is Mercenary => Boolean(m));
-
-    const total = Math.max(1, exp.totalPhaseTurns);
-    const elapsed =
-      exp.phase === 'arrived'
-        ? total
-        : Math.max(0, Math.min(total, total - exp.turnsRemaining));
-    const progressPct =
-      exp.phase === 'arrived'
-        ? 92
-        : exp.phase === 'returning'
-        ? Math.max(8, Math.min(90, 92 - (elapsed / total) * 84))
-        : Math.max(8, Math.min(90, 8 + (elapsed / total) * 82));
-
-    const midEvents = exp.midEvents ?? [];
-    const triggeredUnresolved = midEvents.find(
-      (ev) => !ev.resolved && exp.phase === 'outbound' && elapsed >= ev.triggerTurn
-    );
-    const hasPendingEvent = midEvents.some((ev) => !ev.resolved && exp.phase === 'outbound');
-
-    const statusBadge =
-      exp.phase === 'arrived'
-        ? { text: '도착!', cls: 'bg-amber-400 text-[#160d07] border-[#160d07]' }
-        : triggeredUnresolved
-        ? { text: '이벤트 발생!', cls: 'bg-rose-600 text-white border-[#160d07] animate-pulse' }
-        : exp.phase === 'returning'
-        ? { text: '복귀 중', cls: 'bg-sky-600 text-white border-[#160d07]' }
-        : hasPendingEvent
-        ? { text: '이벤트 대기', cls: 'bg-amber-100 text-amber-900 border-[#a98a5b]' }
-        : { text: '진행 중', cls: 'bg-[#efe0bf] text-[#3a2513] border-[#a98a5b]' };
-
-    const handleRowClick = () => {
-      if (exp.phase === 'arrived') {
-        setModal('arrival');
-      } else if (triggeredUnresolved) {
-        setActiveMidModal({
-          expeditionId: exp.id,
-          expeditionTitle: `${index + 1}호 원정대: ${exp.contract.title}`,
-          event: triggeredUnresolved,
-        });
-      }
-    };
-
     return (
-      <div
-        key={exp.id}
-        onClick={handleRowClick}
-        className={`parchment-card relative flex items-center gap-3 rounded-xl px-3 py-2.5 transition ${
-          exp.phase === 'arrived' || triggeredUnresolved
-            ? 'cursor-pointer ring-2 ring-amber-400/80 hover:brightness-105'
-            : 'hover:brightness-[1.02]'
-        }`}
-      >
-        {/* 1) 판정 밀랍 인장 */}
+      <div key={exp.id} className="parchment-card flex items-center gap-3 rounded-xl px-3 py-2.5">
         <img
           src={getSealUrl(exp.sealKind ?? 'contested')}
-          alt={exp.sealKind ?? 'seal'}
+          alt=""
           className="h-12 w-12 shrink-0 object-contain drop-shadow"
         />
-
-        {/* 2) 참여 용병 미니 초상화 (2~3인 + 초과 시 +N) */}
-        <div className="flex shrink-0 items-center -space-x-2">
-          {party.slice(0, 3).map((m) => (
-            <CharacterAvatar
-              merc={m}
-              key={m.id}
-              size="sm"
-              shape="circle"
-            />
-          ))}
-          {party.length > 3 && (
-            <span className="z-10 flex h-8 w-8 items-center justify-center rounded-full border-2 border-[#160d07] bg-[#2a1c12] text-[10px] font-black text-amber-200">
-              +{party.length - 3}
-            </span>
-          )}
-        </div>
-
-        {/* 3) 의뢰명 & 점선 마차 진행 트랙 */}
         <div className="min-w-0 flex-1">
-          <div className="flex items-center justify-between gap-2">
-            <div className="truncate text-sm font-black text-[#22140a]">
-              {index + 1}호 원정대: {exp.contract.title}
-            </div>
-            {exp.phase === 'arrived' && (
-              <span className="shrink-0 rounded-md border border-[#160d07] bg-amber-300 px-1.5 py-0.5 text-[10px] font-black text-[#160d07] shadow-sm">
-                ARRIVED!
-              </span>
-            )}
-          </div>
-
-          {/* 마차 도로 트랙 */}
-          <div className="relative mt-3 h-7 w-full">
-            {/* 점선 도로 라인 */}
-            <div className="absolute inset-x-2 top-1/2 -translate-y-1/2 border-t-[3px] border-dashed border-[#8d6e47]" />
-
-            {/* 출발점 도트 */}
-            <span className="absolute left-1.5 top-1/2 h-2.5 w-2.5 -translate-y-1/2 rounded-full border border-[#160d07] bg-[#8d6e47]" />
-
-            {/* 턴 노드 도트 */}
-            {Array.from({ length: Math.max(0, total - 1) }).map((_, ti) => {
-              const pct = 8 + ((ti + 1) / total) * 82;
-              return (
-                <span
-                  key={ti}
-                  style={{ left: `${pct}%` }}
-                  className="absolute top-1/2 h-2 w-2 -translate-x-1/2 -translate-y-1/2 rounded-full bg-[#9e7d54]"
-                />
-              );
-            })}
-
-            {/* 중간 돌발 이벤트 핀 (! 핀) */}
-            {exp.phase === 'outbound' &&
-              midEvents.map((ev) => {
-                const evPct = 8 + (ev.triggerTurn / total) * 82;
-                const isReached = elapsed >= ev.triggerTurn && !ev.resolved;
-                const isAmbush = ev.type === 'ambush';
-                return (
-                  <button
-                    key={ev.id}
-                    type="button"
-                    title={`${ev.title}${ev.resolved ? ' (처리 완료)' : isReached ? ' — 클릭하여 해결!' : ` (${ev.triggerTurn}턴차 지점에서 발생 예정)`}`}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      if (isReached) {
-                        setActiveMidModal({
-                          expeditionId: exp.id,
-                          expeditionTitle: `${index + 1}호 원정대: ${exp.contract.title}`,
-                          event: ev,
-                        });
-                      }
-                    }}
-                    style={{ left: `${evPct}%` }}
-                    className={`absolute -top-2 z-20 flex h-6 w-6 -translate-x-1/2 items-center justify-center rounded-full border-2 border-[#160d07] text-xs font-black shadow transition ${
-                      ev.resolved
-                        ? 'cursor-default bg-stone-400 text-stone-700 opacity-50'
-                        : isAmbush
-                        ? `bg-rose-600 text-white ${isReached ? 'cursor-pointer scale-110 animate-bounce ring-2 ring-amber-300' : 'cursor-help opacity-85'}`
-                        : `bg-amber-400 text-[#160d07] ${isReached ? 'cursor-pointer scale-110 animate-bounce ring-2 ring-white' : 'cursor-help opacity-85'}`
-                    }`}
-                  >
-                    !
-                  </button>
-                );
-              })}
-
-            {/* 목재 마차 아이콘 */}
-            <div
-              style={{ left: `${progressPct}%` }}
-              className="pointer-events-none absolute top-1/2 z-10 -translate-x-1/2 -translate-y-1/2 transition-all duration-300"
-            >
-              <img
-                src={getMapMarkerUrl('map_token_wagon')}
-                alt="원정 마차"
-                className={`h-8 w-8 object-contain drop-shadow-[0_2px_3px_rgba(0,0,0,0.45)] ${
-                  exp.phase === 'returning' ? '-scale-x-100' : ''
-                }`}
-              />
-            </div>
-
-            {/* 목적지 체크 깃발 */}
-            <div className="absolute right-0 top-1/2 -translate-y-1/2">
-              <Flag className="h-5 w-5 text-[#22140a]" />
-            </div>
+          <div className="truncate text-sm font-black text-[#22140a]">{exp.contract.title}</div>
+          <div className="mt-1 flex items-center -space-x-1.5">
+            {party.map((m) => (
+              <CharacterAvatar merc={m} key={m.id} size="xs" shape="circle" />
+            ))}
           </div>
         </div>
-
-        {/* 4) 우측 턴 & 상태 배지 */}
-        <div className="flex w-24 shrink-0 flex-col items-end gap-1 text-right">
-          <span className="w-full rounded-md border border-[#8c6b3d] bg-[#f8edd7] px-2 py-0.5 text-center font-mono text-xs font-black text-[#23150b]">
-            {elapsed}/{total} 턴
-          </span>
-          <span
-            className={`w-full rounded-md border px-2 py-0.5 text-center text-[10px] font-black ${statusBadge.cls}`}
-          >
-            {statusBadge.text}
-          </span>
+        <div className="shrink-0 text-right text-xs font-black">
+          <div className={exp.victory ? 'text-emerald-800' : 'text-rose-800'}>
+            {exp.victory ? '완료' : '실패'}
+          </div>
+          <div className="text-stone-600">다음 턴 출격 가능</div>
         </div>
       </div>
     );
@@ -273,29 +108,37 @@ export function StatusDashboardView() {
 
   return (
     <div className="mx-auto flex max-w-[1560px] flex-col gap-3">
-      {/* 최근 정산 배너 */}
-      {lastSettled && (
-        <div className="parchment-card flex flex-wrap items-center justify-between gap-3 rounded-2xl px-4 py-2.5">
+      {/* 스테이지 목표와 급여 */}
+      <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+        <div className="parchment-card flex items-center gap-3 rounded-2xl px-4 py-2.5">
+          <Flag className="h-6 w-6 shrink-0 text-rose-700" />
           <div>
             <div className="text-sm font-black">
-              {lastSettled.result.victory ? '🏆 원정 승리 보고서' : '🩸 원정 철수 보고서'} —{' '}
-              {lastSettled.expeditionTitle}
+              목표: {STAGE_1.endTurn}턴 안에 {STAGE_1.boss.name} 처치
             </div>
-            <div className="text-xs font-bold text-stone-700">
-              처치 {lastSettled.result.enemiesKilled}/{lastSettled.result.enemiesTotal} · MVP{' '}
-              <strong>{lastSettled.result.mvpName}</strong> · COMBO {lastSettled.result.comboCount} ·
-              CLASH {lastSettled.result.clashCount}
+            <div className="text-xs font-bold text-stone-700">{bossText}</div>
+          </div>
+        </div>
+        <div
+          className={`parchment-card flex items-center gap-3 rounded-2xl px-4 py-2.5 ${
+            short ? 'ring-2 ring-rose-600' : ''
+          }`}
+        >
+          <Coins className="h-6 w-6 shrink-0 text-amber-700" />
+          <div>
+            <div className="text-sm font-black">
+              급여 {wages}G · {payTurn === turn ? '이번 턴을 끝내면 지급' : `${payTurn - turn}턴 뒤 지급`}
+            </div>
+            <div className={`text-xs font-bold ${short ? 'text-rose-700' : 'text-stone-700'}`}>
+              {short
+                ? unpaidStreak > 0
+                  ? `${wages - gold}G가 모자랍니다. 이번에도 밀리면 파산합니다.`
+                  : `${wages - gold}G가 모자랍니다. 밀리면 용병 한 명이 은퇴합니다.`
+                : `지급 뒤 ${gold - wages}G가 남습니다.`}
             </div>
           </div>
-          <button
-            type="button"
-            onClick={dismissLastSettled}
-            className="brass-btn min-h-[38px] rounded-xl px-4 text-xs font-black"
-          >
-            확인
-          </button>
         </div>
-      )}
+      </div>
 
       {/* 확정 3단 대시보드 (좌 25% / 중 50% / 우 25%) */}
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
@@ -305,7 +148,7 @@ export function StatusDashboardView() {
             <ScrollText className="h-4 w-4 text-amber-400" />
             길드 일지
           </div>
-          <div className="parchment-board flex h-[calc(100dvh-220px)] min-h-[440px] max-h-[580px] flex-col rounded-xl p-3">
+          <div className="parchment-board flex h-[calc(100dvh-290px)] min-h-[360px] max-h-[580px] flex-col rounded-xl p-3">
             <div className="flex-1 space-y-2 overflow-y-auto pr-1">
               {eventFeed.map((entry) => (
                 <div
@@ -325,14 +168,14 @@ export function StatusDashboardView() {
           </div>
         </aside>
 
-        {/* 중앙 50% (6컬럼): 착수한 의뢰 (콤팩트 1줄 마차 진행 리스트) */}
+        {/* 중앙 50% (6컬럼): 이번 턴에 처리한 의뢰 */}
         <section className="wood-frame flex flex-col rounded-2xl p-2.5 lg:col-span-6">
           <div className="mb-2 flex items-center justify-center gap-2 rounded-lg bg-[#2a1c12]/80 py-1.5 text-sm font-black tracking-wider text-amber-200">
             <ScrollText className="h-4 w-4 text-amber-400" />
-            착수한 의뢰 ({expeditions.length})
+            이번 턴에 처리한 의뢰 ({expeditions.length})
           </div>
 
-          <div className="parchment-board flex h-[calc(100dvh-220px)] min-h-[440px] max-h-[580px] flex-col gap-2.5 overflow-y-auto rounded-xl p-3">
+          <div className="parchment-board flex h-[calc(100dvh-290px)] min-h-[360px] max-h-[580px] flex-col gap-2.5 overflow-y-auto rounded-xl p-3">
             {expeditions.length === 0 ? (
               <div className="flex flex-1 flex-col items-center justify-center gap-3 py-12 text-center">
                 <img
@@ -342,10 +185,10 @@ export function StatusDashboardView() {
                 />
                 <div>
                   <div className="text-base font-black text-[#3a2513]">
-                    현재 진행 중인 원정대가 없습니다.
+                    이번 턴에는 아직 출격하지 않았습니다.
                   </div>
                   <p className="mt-1 text-xs font-bold text-stone-600">
-                    [의뢰] 탭에서 파티를 편성하고 도장을 찍어 출격시키면 마차 행군 현황이 이곳에 표시됩니다.
+                    의뢰를 고르고 도장을 찍으면 바로 출격합니다. 한 턴에 여러 의뢰를 맡을 수 있습니다.
                   </p>
                 </div>
                 <button
@@ -357,7 +200,7 @@ export function StatusDashboardView() {
                 </button>
               </div>
             ) : (
-              expeditions.map((exp, idx) => renderExpeditionRow(exp, idx))
+              expeditions.map(renderExpeditionRow)
             )}
           </div>
         </section>
@@ -369,7 +212,7 @@ export function StatusDashboardView() {
             대륙 사건 예고
           </div>
 
-          <div className="parchment-board flex h-[calc(100dvh-220px)] min-h-[440px] max-h-[580px] flex-col gap-2.5 rounded-xl p-3">
+          <div className="parchment-board flex h-[calc(100dvh-290px)] min-h-[360px] max-h-[580px] flex-col gap-2.5 rounded-xl p-3">
             {/* 상단 날씨·징조 배너 */}
             <div className="relative flex h-24 shrink-0 items-center justify-between overflow-hidden rounded-xl border-2 border-[#160d07] bg-gradient-to-b from-[#334c66] via-[#4a657d] to-[#2b3f52] px-4 text-amber-100 shadow-inner">
               <div className="flex items-center gap-2.5">
@@ -424,96 +267,6 @@ export function StatusDashboardView() {
           </div>
         </aside>
       </div>
-
-      {/* 원정 도중 돌발 이벤트 처리 모달 */}
-      {activeMidModal && (
-        <div
-          onClick={() => setActiveMidModal(null)}
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4"
-        >
-          <div
-            onClick={(e) => e.stopPropagation()}
-            className="wood-frame w-full max-w-md rounded-2xl p-3"
-          >
-            <div className="parchment-board rounded-xl p-5">
-              <div className="flex items-start justify-between gap-2">
-                <div className="flex items-center gap-2">
-                  {activeMidModal.event.type === 'ambush' ? (
-                    <ShieldAlert className="h-6 w-6 text-rose-700" />
-                  ) : (
-                    <Sparkles className="h-6 w-6 text-amber-700" />
-                  )}
-                  <div>
-                    <div className="text-[11px] font-black text-amber-900">
-                      {activeMidModal.expeditionTitle}
-                    </div>
-                    <h3 className="text-base font-black text-[#22140a]">
-                      {activeMidModal.event.title}
-                    </h3>
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setActiveMidModal(null)}
-                  className="rounded-lg bg-[#24160d] p-1 text-stone-300 hover:text-white"
-                >
-                  <X className="h-4 w-4" />
-                </button>
-              </div>
-
-              <p className="mt-3 rounded-lg border border-[#bfa170] bg-[#f7ecd5] p-3 text-xs font-bold leading-relaxed text-[#2a1c11]">
-                {activeMidModal.event.description ??
-                  '행군 도중 돌발 상황이 발생했습니다. 원정대의 대응 방침을 결정해 도장을 찍으세요.'}
-              </p>
-
-              <div className="mt-4 grid grid-cols-1 gap-2">
-                <button
-                  type="button"
-                  disabled={activeMidModal.event.type === 'merchant' && gold < 60}
-                  onClick={() => {
-                    resolveExpeditionMidEvent(
-                      activeMidModal.expeditionId,
-                      activeMidModal.event.id,
-                      'bold'
-                    );
-                    setActiveMidModal(null);
-                  }}
-                  className="brass-btn flex min-h-[46px] flex-col items-center justify-center rounded-xl px-4 py-1.5 text-xs font-black disabled:opacity-45"
-                >
-                  <span>
-                    {activeMidModal.event.type === 'merchant'
-                      ? '보급품 거래 (-60G · 피로 -15 · 명성 +5)'
-                      : activeMidModal.event.type === 'ambush'
-                      ? '정면 돌파 격파 (+85G · 명성 +8 · 피로 +8)'
-                      : '유적 보급품 탐색 (+110G · 피로 +6)'}
-                  </span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => {
-                    resolveExpeditionMidEvent(
-                      activeMidModal.expeditionId,
-                      activeMidModal.event.id,
-                      'safe'
-                    );
-                    setActiveMidModal(null);
-                  }}
-                  className="steel-btn flex min-h-[44px] flex-col items-center justify-center rounded-xl px-4 py-1.5 text-xs font-black"
-                >
-                  <span>
-                    {activeMidModal.event.type === 'merchant'
-                      ? '정보 교환만 하고 이동 (+25G)'
-                      : activeMidModal.event.type === 'ambush'
-                      ? '안전 우회 기동 (피로 +4)'
-                      : '신속 행군 우선 (도착 -1턴 단축)'}
-                  </span>
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
     </div>
   );
 }

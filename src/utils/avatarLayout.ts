@@ -1,17 +1,15 @@
 import {
   ARM_MARKS,
   AVATAR_CANVAS_SIZE,
-  AVATAR_STAGE,
   BODY_SETS,
   BODY_SET_MARKS,
   BOOT_SOLE_Y,
   DEFAULT_FACE_MARKS,
-  DEFAULT_FX_POS,
   DEFAULT_HAIR_MARKS,
   DEFAULT_HAT_MARKS,
   DEFAULT_HEAD_MARKS,
   FACE_MARKS,
-  FX_FRAME_POS,
+  OVERHEAD_FX,
   HAIR_MARKS,
   HAT_MARKS,
   HEAD_MARKS,
@@ -122,22 +120,18 @@ export function layoutMuzzle(recipe: MercAppearance, faceId: string): AvatarLaye
   };
 }
 
-/** 코믹 FX 한 장의 배치 (얼굴에 붙는 것은 눈 기준, 나머지는 프레임 모서리) */
-export function layoutFx(recipe: MercAppearance, fxId: string): AvatarLayer {
-  const attached = PROP_OFFSETS[fxId];
-  const head = headFrame(recipe.headId);
-  const pos = FX_FRAME_POS[fxId] ?? DEFAULT_FX_POS;
-  const scale = attached ? attached.scale : pos.scale / AVATAR_STAGE.scale;
+/** 만화 효과 한 장의 배치. 종류와 상관없이 머리 위 가운데에 띄운다. */
+export function layoutFx(fxId: string): AvatarLayer {
   return {
     key: 'comicFx',
     slot: 'comicFx',
     partId: fxId,
-    x: attached ? head.eyeX + attached.dx : (pos.x - AVATAR_STAGE.footX) / AVATAR_STAGE.scale,
-    y: attached ? head.eyeY + attached.dy : (pos.y - AVATAR_STAGE.footY) / AVATAR_STAGE.scale,
+    x: 0,
+    y: OVERHEAD_FX.y,
     pivotX: HALF,
     pivotY: HALF,
-    scaleX: scale,
-    scaleY: scale,
+    scaleX: OVERHEAD_FX.scale,
+    scaleY: OVERHEAD_FX.scale,
     rotation: 0,
     z: SLOT_Z.comicFx,
     frame: FULL,
@@ -348,8 +342,6 @@ export function layoutAvatar(recipe: MercAppearance, adjustments?: SlotAdjustmen
       );
     }
   }
-
-  if (recipe.comicFxId) layers.push(layoutFx(recipe, recipe.comicFxId));
 
   return layers.map((l) => applyAdjustment(l, adjustments)).sort((a, b) => a.z - b.z);
 }

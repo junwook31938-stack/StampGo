@@ -1,6 +1,6 @@
 import type { WeaponData } from '../types/game';
 
-export const WEAPONS: Record<string, WeaponData> = {
+const BASE_WEAPONS: Record<string, WeaponData> = {
   // 1. 대검 / 검류 — 회전 대베기 (360° 무기 회전 + 원형 베기 VFX + 강타/넉백)
   iron_sword: {
     id: 'iron_sword',
@@ -459,6 +459,122 @@ export const WEAPONS: Record<string, WeaponData> = {
     bladeHex: '#fde047',
     glowColor: 0xfef9c3,
   },
+  war_banner: {
+    id: 'war_banner',
+    name: '길드의 군기',
+    style: 'banner',
+    groupLabel: '깃발',
+    spriteKey: 'weapon_war_banner',
+    isHeirloom: false,
+    generation: 0,
+    atkBonus: 4,
+    critBonus: 0,
+    cleaveBonus: 10,
+    knockbackBonus: 20,
+    statusTag: 'stun',
+    weaponSkill: {
+      id: 'sk_war_cry',
+      name: '돌격 함성',
+      motion: 'war_cry',
+      cooldown: 7,
+      damageMult: 0.6,
+      radius: 290,
+      knockbackMult: 0.6,
+      statusTag: 'stun',
+      statusTagLabel: '아군 강화',
+      vfxColor: 0xfb923c,
+      calloutColor: '#fdba74',
+      description: '둘레의 아군 모두가 5초 동안 공격력이 크게 오릅니다.',
+    },
+    description: '부대가 모이는 깃발입니다. 들고 있는 사람보다 둘레의 병사가 강해집니다.',
+    bladeColor: 0x3b82f6,
+    bladeHex: '#3b82f6',
+  },
+};
+
+/** 의뢰 보상으로만 얻는 무기. 바탕 무기의 스킬에 능력 하나가 더해진다 */
+function relic(
+  id: string,
+  baseId: string,
+  over: Pick<WeaponData, 'name' | 'atkBonus' | 'perk' | 'description'> & Partial<WeaponData>
+): WeaponData {
+  return { ...BASE_WEAPONS[baseId], id, glowColor: 0xfde68a, ...over };
+}
+
+const RELIC_LIST: WeaponData[] = [
+  relic('relic_twinfang', 'shadow_dagger', {
+    name: '쌍독니',
+    atkBonus: 14,
+    perk: 'chain_strike',
+    description: '한 번 피를 보면 멈추지 않는 단검입니다.',
+  }),
+  relic('relic_stormbow', 'hunter_bow', {
+    name: '폭풍을 쏘는 활',
+    spriteKey: 'weapon_dragonbone_bow',
+    atkBonus: 15,
+    perk: 'sky_piercer',
+    description: '용의 뼈로 만들어 하늘의 적을 놓치지 않습니다.',
+  }),
+  relic('relic_siege_crossbow', 'dragonbone_crossbow', {
+    name: '성문 뚫는 석궁',
+    atkBonus: 17,
+    perk: 'armor_break',
+    description: '성문도 철갑도 똑같이 꿰뚫습니다.',
+  }),
+  relic('relic_giantcleaver', 'raider_greataxe', {
+    name: '거인 가르는 도끼',
+    atkBonus: 18,
+    perk: 'giant_hunter',
+    description: '큰 적일수록 깊이 박힙니다.',
+  }),
+  relic('relic_bloodblade', 'royal_greatsword', {
+    name: '피를 마시는 대검',
+    spriteKey: 'weapon_cursed_greatsword',
+    atkBonus: 17,
+    perk: 'vampire',
+    description: '벨수록 주인의 상처가 아뭅니다.',
+  }),
+  relic('relic_oathhammer', 'golden_warhammer', {
+    name: '맹세의 망치',
+    atkBonus: 15,
+    perk: 'guardian',
+    description: '동료를 지키겠다는 맹세가 새겨져 있습니다.',
+  }),
+  relic('relic_hourglass_staff', 'frost_staff', {
+    name: '모래시계 지팡이',
+    atkBonus: 15,
+    perk: 'quick_cast',
+    description: '서리 파동이 쉴 새 없이 몰아칩니다.',
+  }),
+  relic('relic_phoenix_staff', 'oak_staff', {
+    name: '불사조 지팡이',
+    atkBonus: 16,
+    perk: 'unyielding',
+    description: '주인이 쓰러지는 순간 다시 불을 붙입니다.',
+  }),
+  relic('relic_reaper', 'cursed_scythe', {
+    name: '수확의 낫',
+    atkBonus: 16,
+    perk: 'frenzy',
+    description: '거둘수록 날이 섭니다.',
+  }),
+  relic('relic_dawn_bell', 'holy_scepter', {
+    name: '새벽 종의 홀',
+    atkBonus: 14,
+    perk: 'combo_master',
+    description: '동료의 공격에 맞춰 종이 울립니다.',
+  }),
+  relic('relic_thornsword', 'iron_sword', {
+    name: '가시나무 장검',
+    atkBonus: 14,
+    perk: 'thorns',
+    description: '덤비는 적이 먼저 다칩니다.',
+  }),
+];
+
+export const WEAPONS: Record<string, WeaponData> = {
+  ...BASE_WEAPONS,
+  ...Object.fromEntries(RELIC_LIST.map((w) => [w.id, w])),
 };
 
 export const WEAPON_LIST: WeaponData[] = Object.values(WEAPONS);

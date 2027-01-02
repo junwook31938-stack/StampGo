@@ -1,17 +1,17 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import {
-  BellRing,
   Coins,
   Crown,
   Hammer,
+  Hourglass,
   SlidersHorizontal,
-  StepForward,
   Telescope,
 } from 'lucide-react';
+import { STAGE_1 } from '../rules/stage';
 import { useGameStore } from '../store/useGameStore';
 import type { MainTab } from '../types/game';
-import { getStampUrl } from '../utils/assetUrls';
 import { AvatarDebugModal } from './AvatarDebugModal';
+import { HoldButton } from './HoldButton';
 
 interface TopNavShellProps {
   children: ReactNode;
@@ -28,11 +28,10 @@ const TABS: { id: MainTab; label: string }[] = [
 export function TopNavShell({ children, onOpenFinalePreview }: TopNavShellProps) {
   const {
     turn,
-    maxTurns,
     gold,
     renown,
     activeTab,
-    expeditions,
+    roster,
     toast,
     setActiveTab,
     setModal,
@@ -47,8 +46,7 @@ export function TopNavShell({ children, onOpenFinalePreview }: TopNavShellProps)
     return () => window.clearTimeout(t);
   }, [toast, clearToast]);
 
-  const arrivedCount = expeditions.filter((e) => e.phase === 'arrived').length;
-  const movingCount = expeditions.filter((e) => e.phase !== 'arrived').length;
+  const readyCount = roster.filter((m) => !m.expeditionId).length;
 
   return (
     <div className="safe-shell tavern-bg relative flex h-[100dvh] w-full flex-col overflow-hidden text-[#f3e6cc]">
@@ -65,7 +63,7 @@ export function TopNavShell({ children, onOpenFinalePreview }: TopNavShellProps)
             className="ribbon-banner flex min-h-[42px] shrink-0 items-center gap-2 whitespace-nowrap rounded-lg px-3 py-1.5 transition hover:brightness-105"
           >
             <span className="font-mono text-xs font-black tracking-tight sm:text-sm">
-              TURN {turn} / {maxTurns}
+              스테이지 {STAGE_1.number} · {turn} / {STAGE_1.endTurn}턴
             </span>
           </button>
         </div>
@@ -115,28 +113,10 @@ export function TopNavShell({ children, onOpenFinalePreview }: TopNavShellProps)
             type="button"
             onClick={() => setModal('forge')}
             className="flex min-h-[42px] items-center justify-center gap-1 whitespace-nowrap rounded-xl border-[2.5px] border-[#160d07] bg-gradient-to-b from-[#8b6844] to-[#5e4228] px-2.5 text-xs font-black text-[#faeacc] shadow-[0_3px_0_#160d07] hover:brightness-110"
-            title="VAULT & INHERIT / ENGRAVE"
+            title="길드가 가진 무기를 나눠 줍니다"
           >
             <Hammer className="h-4 w-4 shrink-0" />
-            <span className="hidden xl:inline">대장간</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setModal('arrival')}
-            className={`relative flex min-h-[42px] items-center gap-1 whitespace-nowrap rounded-xl px-3 text-xs font-black tracking-wide transition ${
-              arrivedCount > 0
-                ? 'brass-btn animate-pulse shadow-[0_0_20px_rgba(245,180,50,0.75)]'
-                : 'steel-btn opacity-80'
-            }`}
-          >
-            <BellRing className="h-4 w-4 shrink-0" />
-            <span>도착</span>
-            {arrivedCount > 0 && (
-              <span className="rounded-full border border-[#160d07] bg-rose-600 px-1.5 py-0.5 text-[10px] font-black text-white">
-                {arrivedCount}
-              </span>
-            )}
+            <span className="hidden xl:inline">무기고</span>
           </button>
 
           <div className="hidden shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl border-[2.5px] border-[#160d07] bg-[#24160d] px-2.5 py-2 sm:flex">
@@ -149,19 +129,18 @@ export function TopNavShell({ children, onOpenFinalePreview }: TopNavShellProps)
             <span className="font-mono text-xs font-black text-amber-100 xl:text-sm">{renown}</span>
           </div>
 
-          {/* 다른 탭에서도 자리를 비워 둬 탭 이동 시 상단 메뉴가 흔들리지 않게 한다 */}
-            <button
-              type="button"
-              onClick={endTurn}
-              disabled={turn >= maxTurns || activeTab !== 'guild'}
-              title={movingCount > 0 ? `행군 중 ${movingCount}팀` : '턴 종료'}
-              className={`brass-btn flex min-h-[42px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl px-3.5 text-xs font-black tracking-wider disabled:opacity-40 ${
-                activeTab === 'guild' ? '' : 'invisible hidden lg:order-first lg:flex'
-              }`}
-            >
-              <span>턴 종료</span>
-              <StepForward className="h-4 w-4 shrink-0" />
-            </button>
+          {/* 출격 버튼과 헷갈리지 않게 늘 오른쪽 위에 두고, 다른 색으로, 꾹 눌러야 넘어가게 한다 */}
+          <HoldButton
+            onHold={endTurn}
+            title={`꾹 누르면 ${turn}턴을 마칩니다`}
+            className="steel-btn ml-1 min-h-[46px] shrink-0 whitespace-nowrap rounded-xl px-3"
+          >
+            <Hourglass className="h-5 w-5 shrink-0" />
+            <span className="flex flex-col items-start leading-tight">
+              <span className="text-sm font-black">꾹 눌러 턴 종료</span>
+              <span className="text-[11px] font-bold">출격 가능 {readyCount}명</span>
+            </span>
+          </HoldButton>
         </div>
       </header>
 
@@ -187,40 +166,13 @@ export function TopNavShell({ children, onOpenFinalePreview }: TopNavShellProps)
       {/* 메인 콘텐츠 영역 */}
       <main
         className={`relative flex-1 overflow-y-auto px-3 py-3 sm:px-5 sm:py-4 ${
-          activeTab === 'guild' ? 'pb-2' : 'pb-24'
+          activeTab === 'guild' ? 'pb-2' : 'pb-6'
         }`}
       >
         {children}
       </main>
 
-      {/* 우하단 고정 황동 END TURN 버튼 (GUILD 탭에서는 헤더 우측에 컴팩트 배치) */}
       <AvatarDebugModal open={avatarDebugOpen} onClose={() => setAvatarDebugOpen(false)} />
-      {activeTab !== 'guild' && (
-        <div className="pointer-events-none fixed bottom-4 right-4 z-30 flex items-center gap-2.5 sm:bottom-5 sm:right-6">
-          {movingCount > 0 && (
-            <div className="parchment-card pointer-events-auto hidden rounded-xl px-3 py-2 text-xs font-black sm:block">
-              행군 중 {movingCount}팀
-            </div>
-          )}
-          <button
-            type="button"
-            onClick={endTurn}
-            disabled={turn >= maxTurns}
-            className="brass-btn pointer-events-auto relative flex min-h-[58px] min-w-[196px] items-center justify-center gap-2.5 rounded-2xl px-5 pr-7 text-base font-black tracking-wider disabled:opacity-40"
-          >
-            <div className="flex flex-col items-start leading-tight">
-              <span className="text-base font-black">턴 종료</span>
-              <span className="text-[10px] font-black tracking-widest opacity-80">END TURN</span>
-            </div>
-            <StepForward className="h-5 w-5 shrink-0" />
-            <img
-              src={getStampUrl('dispatch')}
-              alt="밀랍 인장"
-              className="pointer-events-none -mr-2 h-11 w-11 shrink-0 object-contain drop-shadow-[0_2px_3px_rgba(0,0,0,0.45)]"
-            />
-          </button>
-        </div>
-      )}
     </div>
   );
 }

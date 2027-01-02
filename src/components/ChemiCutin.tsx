@@ -13,11 +13,17 @@ const RELATION_LABEL: Record<ChemiCutinEvent['relationType'], string> = {
   rival: '라이벌 합동 연계기',
 };
 
+const RELATION_FX: Record<ChemiCutinEvent['relationType'], string> = {
+  lover: 'fx_hearts',
+  best_friend: 'fx2_star_burst',
+  rival: 'fx2_clang_spark',
+};
+
 /**
  * docs/ui_refs/ref_chemi_cutin.png 참고 케미 컷신:
  * - 우측 사선 흑백 만화 집중선 + 스크린톤 오버레이
  * - <SdAvatar chemiMode /> 확대 렌더링: 몸통·복장·머리만 grayscale(100%) contrast(155%),
- *   traitProp / comicFx 레이어만 원색 포인트 컬러 유지!
+ *   traitProp 레이어와 머리 위 만화 효과만 원색 포인트 컬러 유지!
  */
 export function ChemiCutin({ event }: ChemiCutinProps) {
   const roster = useGameStore((s) => s.roster);
@@ -41,9 +47,9 @@ export function ChemiCutin({ event }: ChemiCutinProps) {
 
       {/* 우측 사선 만화 집중선 + 스크린톤 */}
       <div
-        className="animate-cutin-right manga-speedlines relative -mr-14 flex h-[96dvh] w-[58vw] min-w-[360px] max-w-[620px] flex-col justify-center overflow-hidden border-l-[8px] border-[#111111] px-10 sm:w-[48vw]"
+        className="animate-cutin-right manga-speedlines relative -mr-14 flex h-[56dvh] w-[44vw] min-w-[340px] max-w-[500px] flex-col justify-center overflow-hidden border-l-[8px] border-[#111111] px-10 sm:w-[36vw]"
         style={{
-          boxShadow: `-12px 0 0 ${event.accentHex}, -26px 0 60px rgba(0,0,0,0.85)`,
+          boxShadow: `-12px 0 0 ${event.accentHex}, -20px 0 32px rgba(0,0,0,0.3)`,
         }}
       >
         <div className="screentone-overlay pointer-events-none absolute inset-0 opacity-60" />
@@ -63,16 +69,13 @@ export function ChemiCutin({ event }: ChemiCutinProps) {
           }}
         />
 
-        <div className="relative z-10 skew-x-[16deg] space-y-4 pr-8 text-zinc-950">
+        <div className="relative z-10 skew-x-[16deg] space-y-3 pr-8 text-zinc-950">
           <div className="flex items-center gap-2">
             <span
               className="inline-block border-2 border-zinc-950 px-3 py-1 text-xs font-black tracking-widest text-zinc-950 shadow-[3px_3px_0_#111]"
               style={{ backgroundColor: event.accentHex }}
             >
               {RELATION_LABEL[event.relationType]}
-            </span>
-            <span className="rounded border-2 border-zinc-950 bg-zinc-950 px-2 py-0.5 text-[10px] font-black text-amber-300">
-              0.2x SLOW-MO
             </span>
           </div>
 
@@ -81,6 +84,11 @@ export function ChemiCutin({ event }: ChemiCutinProps) {
             <div className="flex -space-x-6">
               {pairMeta.slice(0, 2).map((p) => (
                 <div key={p.name} className="relative flex flex-col items-center">
+                  <img
+                    src={getAvatarPartUrl(RELATION_FX[event.relationType])}
+                    alt=""
+                    className="absolute -top-12 left-1/2 z-10 h-16 w-16 -translate-x-1/2 object-contain"
+                  />
                   <div className="overflow-hidden rounded-2xl border-[4px] border-zinc-950 bg-white shadow-[6px_6px_0_#111]">
                     <SdAvatar
                       id={p.id}
@@ -88,7 +96,7 @@ export function ChemiCutin({ event }: ChemiCutinProps) {
                       classId={p.classId}
                       name={p.name}
                       personality={roster.find((m) => m.id === p.id)?.personality}
-                      size={136}
+                      size={104}
                       shape="none"
                       chemiMode
                     />
@@ -103,11 +111,11 @@ export function ChemiCutin({ event }: ChemiCutinProps) {
               className="pb-6 text-4xl font-black italic tracking-tighter drop-shadow-[3px_3px_0_#111] sm:text-5xl"
               style={{ color: event.accentHex }}
             >
-              CHEMI!
+              합동!
             </div>
           </div>
 
-          <h2 className="text-3xl font-black leading-tight tracking-tight text-zinc-950 drop-shadow-[2px_2px_0_#ffffff] sm:text-4xl">
+          <h2 className="text-2xl font-black leading-tight tracking-tight text-zinc-950 drop-shadow-[2px_2px_0_#ffffff] sm:text-3xl">
             {event.skillName}
           </h2>
 
@@ -115,9 +123,6 @@ export function ChemiCutin({ event }: ChemiCutinProps) {
             {event.quote}
           </p>
 
-          <div className="text-xs font-black tracking-[0.26em] text-zinc-700">
-            SCREEN WIPE · {event.pairNames[0]} × {event.pairNames[1]}
-          </div>
         </div>
       </div>
     </div>

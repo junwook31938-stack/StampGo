@@ -347,20 +347,10 @@ export const PROP_OFFSETS: Record<string, { dx: number; dy: number; scale: numbe
   prop_forehead_talisman: { dx: 2, dy: -26, scale: 0.24 },
   prop_cheek_bandage: { dx: -28, dy: 20, scale: 0.16 },
   prop_head_halo: { dx: -6, dy: -78, scale: 0.38 },
-  fx2_snot_bubble: { dx: 14, dy: 20, scale: 0.22 },
-  fx2_waterfall_tears: { dx: 0, dy: 14, scale: 0.35 },
 };
 
-/** 코믹 FX 위치 (256 프레임 좌표). 얼굴을 가리지 않게 모서리에 둔다. */
-export const FX_FRAME_POS: Record<string, { x: number; y: number; scale: number }> = {
-  fx_gloom_cloud: { x: 128, y: 34, scale: 0.32 },
-  fx_stun_stars: { x: 128, y: 34, scale: 0.32 },
-  fx2_clang_spark: { x: 128, y: 34, scale: 0.32 },
-  fx2_chuuni_flame: { x: 42, y: 46, scale: 0.28 },
-  fx2_white_flag: { x: 212, y: 110, scale: 0.34 },
-  fx2_speech_bubble: { x: 212, y: 46, scale: 0.32 },
-};
-export const DEFAULT_FX_POS = { x: 213, y: 50, scale: 0.28 };
+/** 전투에서 만화 효과를 띄우는 위치. 머리 위 이름표보다 높다 (리그 좌표: 발이 0, 위가 음수) */
+export const OVERHEAD_FX = { y: -400, scale: 0.5 } as const;
 
 /** 귀·뿔이 이미 그려진 두상 목록 — 1차 별도 raceHead 자동 숨김 */
 export function headIncludesRaceFeatures(headId?: string): boolean {

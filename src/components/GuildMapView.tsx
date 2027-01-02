@@ -14,7 +14,7 @@ export function GuildMapView() {
     worldForecast,
     eventFeed,
     lastSettled,
-    setModal,
+    setActiveTab,
     selectContract,
     dismissLastSettled,
   } = useGameStore();
@@ -147,7 +147,7 @@ export function GuildMapView() {
                   type="button"
                   title={nodeTitle}
                   onClick={() => {
-                    if (hasArrived) setModal('arrival');
+                    if (hasArrived) setActiveTab('contracts');
                     else if (matchingContract) selectContract(matchingContract.id);
                   }}
                   className={`relative flex flex-col items-center rounded-xl border-[2.5px] border-[#160d07] px-2.5 py-1 text-center shadow-lg transition hover:scale-105 ${
@@ -264,7 +264,7 @@ export function GuildMapView() {
                 {exp.phase === 'arrived' ? (
                   <button
                     type="button"
-                    onClick={() => setModal('arrival')}
+                    onClick={() => setActiveTab('contracts')}
                     className="brass-btn min-h-[40px] rounded-xl px-3 text-xs font-black"
                   >
                     전투
@@ -294,7 +294,7 @@ export function GuildMapView() {
               </div>
               <button
                 type="button"
-                onClick={() => setModal('arrival')}
+                onClick={() => setActiveTab('contracts')}
                 className="brass-btn min-h-[44px] rounded-xl px-3.5 text-xs font-black"
               >
                 WATCH / SKIP

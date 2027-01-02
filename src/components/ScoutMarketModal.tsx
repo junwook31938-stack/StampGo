@@ -4,6 +4,8 @@ import { CLASSES } from '../data/classes';
 import { RACES } from '../data/races';
 import { COMBAT_TEMPERAMENTS, LOUNGE_HABITS, QUIRKS } from '../data/traits';
 import { WEAPONS } from '../data/weapons';
+import { hireCostOf } from '../rules/guests';
+import { wageOf } from '../rules/stage';
 import { useGameStore } from '../store/useGameStore';
 import { getItemIconUrl, getNpcSpriteUrl, getWeaponSpriteUrl } from '../utils/assetUrls';
 import { CharacterAvatar } from './CharacterAvatar';
@@ -202,7 +204,7 @@ export function ScoutMarketModal() {
                         )}
                         <button
                           type="button"
-                          disabled={gold < 240}
+                          disabled={gold < hireCostOf(cand.id)}
                           onClick={() => {
                             setHiredStampId(cand.id);
                             window.setTimeout(() => {
@@ -212,7 +214,7 @@ export function ScoutMarketModal() {
                           }}
                           className="brass-btn min-h-[44px] flex-1 rounded-xl text-xs font-black disabled:opacity-40"
                         >
-                          HIRE (240G)
+                          고용 ({hireCostOf(cand.id)}G · 급여 {wageOf(cand)}G)
                         </button>
                         <button
                           type="button"

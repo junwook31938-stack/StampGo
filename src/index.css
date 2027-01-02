@@ -135,8 +135,8 @@
 }
 
 @keyframes cutin-flash {
-  0% { opacity: 0.8; }
-  35% { opacity: 0.2; }
+  0% { opacity: 0.25; }
+  35% { opacity: 0.08; }
   100% { opacity: 0; }
 }
 
@@ -209,4 +209,25 @@
   background: #8c6234;
   border: 2px solid #1d120a;
   border-radius: 999px;
+}
+
+/* 전투가 시작될 때 잠깐 보였다가 스스로 사라지는 의뢰 쪽지 */
+@keyframes brief-note-anim {
+  0% {
+    opacity: 0;
+    transform: translateY(-16px);
+  }
+  10%,
+  80% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-16px);
+  }
+}
+
+.brief-note {
+  animation: brief-note-anim 3.2s ease-out both;
 }

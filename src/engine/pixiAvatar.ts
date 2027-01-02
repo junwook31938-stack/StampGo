@@ -25,6 +25,7 @@ export interface PixiAvatar {
   near?: PixiArm;
   far?: PixiArm;
   setFace: (faceId: string) => void;
+  /** 머리 위 만화 효과. 평소에는 없고, 일이 생겼을 때만 켠다 */
   setFx: (fxId: string | undefined) => void;
 }
 
@@ -99,7 +100,6 @@ export function buildPixiAvatar(
     container.addChild(spr);
     if (layer.key === 'face') faceSprite = spr;
     if (layer.key === 'muzzle') muzzleSprite = spr;
-    if (layer.slot === 'comicFx') fxSprite = spr;
   }
 
   const swap = (spr: Sprite, layer: AvatarLayer) => {
@@ -121,7 +121,7 @@ export function buildPixiAvatar(
         return;
       }
       if (!fxSprite) container.addChild((fxSprite = new Sprite()));
-      swap(fxSprite, layoutFx(recipe, fxId));
+      swap(fxSprite, layoutFx(fxId));
       fxSprite.visible = true;
     },
   };

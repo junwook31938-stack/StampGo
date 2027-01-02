@@ -93,7 +93,9 @@ export function getRaceIconUrl(raceId: RaceId): string {
 }
 
 export function getClassIconUrl(classId: ClassId): string {
-  return getUiIconUrl(`class_${classId}`);
+  // 사제와 기수는 아직 전용 그림이 없어 가까운 직업의 것을 쓴다
+  const id = classId === 'cleric' ? 'mage' : classId === 'bannerman' ? 'warrior' : classId;
+  return getUiIconUrl(`class_${id}`);
 }
 
 export function getTerrainIconUrl(terrainId: TerrainId): string {

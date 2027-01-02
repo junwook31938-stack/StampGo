@@ -79,7 +79,6 @@ export function FacilityBoard() {
     gold,
     modal,
     assignMercenaryFacility,
-    assignInjuredToClinicBulk,
     buildGuildRoom,
     upgradeGuildRoom,
     adviseMercenary,
@@ -230,7 +229,10 @@ export function FacilityBoard() {
       {/* 상단 미니 상태 바 */}
       <div className="wood-frame flex shrink-0 flex-wrap items-center justify-between gap-2 rounded-xl px-3.5 py-1.5 text-[11px]">
         <div className="flex flex-wrap items-center gap-2 font-bold text-amber-100">
-          <span>🏰 <strong>개미굴 길드 하우스</strong> (빈 곳 드래그: 화면 이동 · 캐릭터 드래그: 방 이동 · 휠: 줌)</span>
+          <span>🏰 <strong>개미굴 길드 하우스</strong> </span>
+          <span className="text-stone-200">
+            용병이 스스로 방을 찾아갑니다. 많이 다치거나 지치면 의무실, 조금 지치면 라운지, 멀쩡하면 훈련장. 직접 끌어 옮기면 이번 턴만 그대로 있습니다.
+          </span>
           <span className="rounded bg-[#24160d] px-2 py-0.5 text-amber-300">
             정원 {roster.length}/{roomBuffs.maxRosterCap}
           </span>
@@ -358,7 +360,7 @@ export function FacilityBoard() {
                     }}
                     className="steel-btn flex min-h-[38px] w-full items-center justify-center gap-1.5 rounded-xl font-black"
                   >
-                    <Hammer className="h-4 w-4" /> 유품 대장간 열기
+                    <Hammer className="h-4 w-4" /> 무기고 열기
                   </button>
                 )}
               </div>
@@ -513,6 +515,7 @@ export function FacilityBoard() {
                   <div className="text-[10px] font-black leading-tight">{m.name}</div>
                   <div className="flex items-center gap-1 text-[9px] font-bold text-stone-700">
                     <span>{locBadge}</span>
+                    <span className={m.fatigue >= 60 ? 'text-rose-700' : ''}>피로{m.fatigue}</span>
                     {m.injury > 0 && <span className="text-rose-700">부상{m.injury}</span>}
                   </div>
                 </div>
@@ -522,13 +525,6 @@ export function FacilityBoard() {
         </div>
 
         <div className="flex shrink-0 items-center gap-1.5">
-          <button
-            type="button"
-            onClick={assignInjuredToClinicBulk}
-            className="flex min-h-[40px] items-center gap-1 rounded-xl border-2 border-[#160d07] bg-emerald-700 px-3 text-[11px] font-black text-white shadow hover:brightness-110"
-          >
-            <Stethoscope className="h-3.5 w-3.5" /> 부상자 일괄 의무실
-          </button>
           <button
             type="button"
             onClick={() => setDrawerOpen((o) => !o)}

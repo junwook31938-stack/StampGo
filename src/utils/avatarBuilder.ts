@@ -168,6 +168,15 @@ export function buildMercAppearance(input: AvatarRecipeInput): MercAppearance {
     armsId = 'arm_barbarian_fur';
     bootsId = 'boot_barbarian_fur';
   }
+  if (classId === 'cleric') {
+    outfitId = 'outfit_paladin';
+    armsId = 'arm_paladin_gauntlet';
+    bootsId = 'boot_wizard_star';
+  } else if (classId === 'bannerman') {
+    outfitId = 'outfit_knight';
+    armsId = 'arm_knight_gauntlet';
+    bootsId = 'boot_knight_iron';
+  }
   if (habit === 'drunkard' && facility === 'lounge') {
     outfitId = 'outfit_tavern_apron';
     armsId = 'arm_tavern_apron';
@@ -225,6 +234,10 @@ export function buildMercAppearance(input: AvatarRecipeInput): MercAppearance {
         raceId === 'orc' || quirks.includes('greedy')
           ? 'hatf_wizard_patched'
           : 'hatf_wizard_star';
+    } else if (classId === 'cleric') {
+      hatId = 'hatf_cleric_coif';
+    } else if (classId === 'bannerman') {
+      hatId = 'hatf_merchant_beret';
     } else if (classId === 'barbarian') {
       hatId = seed % 3 === 0 ? 'hatf_cooking_pot' : 'hatf_barbarian_band';
     }
@@ -315,7 +328,7 @@ export function buildMercAppearance(input: AvatarRecipeInput): MercAppearance {
     traitPropId = 'prop_eye_spiral_glasses';
   }
 
-  // 10) 1·2차 B급 코믹 이펙트 (comics + comics_2)
+  // 10) 용병을 대표하는 만화 효과. 평소에는 그리지 않고 상호작용할 때만 머리 위에 띄운다
   let comicFxId: string | undefined;
   if (injury >= 65) {
     comicFxId = 'fx2_white_flag';

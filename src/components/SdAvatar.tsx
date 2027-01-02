@@ -37,7 +37,6 @@ export interface SdAvatarProps {
   anchorOverrides?: Partial<Record<AvatarSlotKey, Partial<SlotAnchorConfig>>>;
   headOverride?: string;
   faceOverride?: string;
-  comicFxOverride?: string;
 }
 
 const SIZE_PX: Record<'xs' | 'sm' | 'md' | 'lg' | 'xl', number> = {
@@ -54,10 +53,12 @@ const BG_BY_CLASS: Record<ClassId, string> = {
   archer: '#3f6e49',
   mage: '#5c3c72',
   barbarian: '#7f3c2d',
+  cleric: '#8a7a3f',
+  bannerman: '#3d5a8a',
 };
 
-/** 얼굴 소품과 만화 FX는 케미 컷신의 흑백 처리에서도 원색을 유지한다. */
-const ACCENT_SLOTS: AvatarSlotKey[] = ['traitProp', 'comicFx'];
+/** 얼굴 소품은 케미 컷신의 흑백 처리에서도 원색을 유지한다. */
+const ACCENT_SLOTS: AvatarSlotKey[] = ['traitProp'];
 
 /**
  * 모듈형 B급 SD 아바타 공용 컴포넌트. 파츠 좌표는 전부 layoutAvatar()가 계산하고,
@@ -82,7 +83,6 @@ export function SdAvatar({
   anchorOverrides,
   headOverride,
   faceOverride,
-  comicFxOverride,
 }: SdAvatarProps) {
   const px = typeof size === 'number' ? size : SIZE_PX[size];
   const scaleFactor = px / AVATAR_CANVAS_SIZE;
@@ -120,11 +120,10 @@ export function SdAvatar({
           ...recipe,
           headId: headOverride ?? recipe.headId,
           faceId: faceOverride ?? recipe.faceId,
-          comicFxId: comicFxOverride !== undefined ? comicFxOverride || undefined : recipe.comicFxId,
         },
         mergedAnchorOverrides
       ),
-    [recipe, headOverride, faceOverride, comicFxOverride, mergedAnchorOverrides]
+    [recipe, headOverride, faceOverride, mergedAnchorOverrides]
   );
 
   const renderLayer = (layer: AvatarLayer) => {

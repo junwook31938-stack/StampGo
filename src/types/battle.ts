@@ -2,8 +2,9 @@ import type {
   ClassId,
   CombatBreakdownEntry,
   CombatTemperament,
+  ForceGroup,
   MercenaryPersonality,
-  PartyTactic,
+  PerkId,
   RaceId,
   RelationType,
   StatusTag,
@@ -12,8 +13,9 @@ import type {
   WeaponSkillMotion,
   WeaponStyle,
 } from './game';
+import type { HuntRule, SpecialId } from '../rules/forces';
 
-export type UnitAnimState = 'idle' | 'move' | 'windup' | 'strike' | 'recover' | 'skill' | 'dead';
+export type UnitAnimState = 'idle' | 'move' | 'windup' | 'strike' | 'recover' | 'skill' | 'cast' | 'dash' | 'dead';
 
 export interface BattleUnit {
   id: string;
@@ -30,6 +32,13 @@ export interface BattleUnit {
   weaponColor: number;
   weaponGlowColor?: number;
   isHeirloomWeapon: boolean;
+  /** 무기와 특성에서 온 능력 */
+  perks: PerkId[];
+  /** 이번 전투에서 쌓인 추가 공격 배율 (달아오르는 피) */
+  frenzy: number;
+  unyieldingUsed: boolean;
+  /** 도적에게 맞아 더는 동료를 치유하지 못하는 적 */
+  healSilenced?: boolean;
   weaponSkill?: WeaponSkillDef;
   weaponSkillCooldown: number;
   weaponSkillInterval: number;
@@ -86,7 +95,32 @@ export interface BattleUnit {
   isRanged: boolean;
   canLeap: boolean;
   isFlying: boolean;
+  /** 나는 유닛이 떨어지거나 쉬느라 땅에 있는 남은 시간 */
+  groundedTimer: number;
+  /** 내려앉지 않고 이어서 공격한 횟수 (하늘에서 쏘는 적) */
+  airStrikes: number;
+  /** 종류마다 다른 공격 방식 */
+  special?: SpecialId;
+  specialCooldown: number;
+  specialX: number;
+  specialY: number;
+  /** 한 번 쓰러졌다가 다시 일어난 적 */
+  hasRisen?: boolean;
   isBoss?: boolean;
+  /** 다른 길드의 용병 */
+  guestId?: string;
+  hunt?: HuntRule;
+  isArmored?: boolean;
+  isHealer?: boolean;
+  isStrong?: boolean;
+  bounty?: number;
+  /** 지금 받고 있는 아군 효과 (기수, 전사) */
+  auraAtk: number;
+  auraSpeed: number;
+  auraTaken: number;
+  /** 함성의 남은 시간 */
+  cryTimer: number;
+  retargetTimer: number;
   enemySpriteId?: string;
   kills: number;
   targetId: string | null;
@@ -128,7 +162,11 @@ export interface SlashVfx {
     | 'fan_arrow'
     | 'flame_storm'
     | 'frost_wave'
-    | 'holy_ring';
+    | 'holy_ring'
+    | 'heal'
+    /** 곧 떨어질 공격의 자리와 조준선 */
+    | 'warning'
+    | 'aim_line';
   x: number;
   y: number;
   targetX?: number;
@@ -169,15 +207,16 @@ export interface BattleConfig {
   arenaWidth: number;
   arenaHeight: number;
   terrainId: TerrainId;
-  enemyCount: number;
-  enemyPowerPerUnit: number;
-  enemyArchetype: 'goblin' | 'bandit' | 'orc_raider' | 'undead_horde' | 'demon_swarm';
+  /** 기준 전력 */
+  power: number;
+  enemies: ForceGroup[];
+  allies: ForceGroup[];
   factionName?: string;
   namedBoss?: string;
   weaponAtkBonusPct?: number;
   chemiGainBonusPct?: number;
-  scaleOverride?: 'skirmish' | 'horde' | 'boss';
-  partyTactic?: PartyTactic;
+  /** 같은 시드면 전투가 똑같이 흘러간다. 없으면 매번 새로 뽑는다 */
+  seed?: number;
 }
 
 export interface BattleRelationDelta {
@@ -195,11 +234,25 @@ export interface BattleGrudgeEvent {
   reason: string;
 }
 
+/** cleared 적 전멸, retreated 부대가 무너져 철수, wiped 내 용병 전멸, timeout 제한 시간 초과 */
+export type BattleEndReason = 'cleared' | 'retreated' | 'wiped' | 'timeout';
+
 export interface BattleResult {
   victory: boolean;
+  endReason: BattleEndReason;
   elapsedSeconds: number;
   alliesAlive: number;
   alliesTotal: number;
+  /** 먼저 와 있던 병사 */
+  soldiersAlive: number;
+  soldiersTotal: number;
+  /** 함께 싸우고 살아남은 다른 용병 */
+  guestsSurvived: string[];
+  guestsFallen: string[];
+  /** 적으로 만난 다른 용병과 쓰러뜨렸는지 */
+  rivals: { id: string; defeated: boolean }[];
+  /** 쓰러뜨린 적의 현상금 합 */
+  bountyGold: number;
   enemiesKilled: number;
   enemiesTotal: number;
   mvpName: string;
@@ -212,17 +265,31 @@ export interface BattleResult {
   remainingHpPct: number;
   allyKillMap: Record<string, number>;
   allyInjuryMap: Record<string, number>;
+  /** 전투에서 쓰러진 용병. 중상은 사망으로 처리한다 */
+  fallenMercIds: string[];
   relationDeltas: BattleRelationDelta[];
   grudgeEvents: BattleGrudgeEvent[];
   battleHighlights: string[];
   breakdown: CombatBreakdownEntry[];
 }
 
+/** 숨은 적이 나타났을 때 화면 위에 알리는 소식 */
+export interface BattleAnnouncement {
+  id: string;
+  title: string;
+  line: string;
+}
+
 export interface BattleHudSnapshot {
   elapsedSeconds: number;
   alliesAlive: number;
   alliesTotal: number;
+  soldiersAlive: number;
+  soldiersTotal: number;
   enemiesAlive: number;
+  /** 아직 나타나지 않은 적이 있다 */
+  hiddenLeft: boolean;
+  announcement: BattleAnnouncement | null;
   enemiesTotal: number;
   enemiesKilled: number;
   chemiGauge: number;

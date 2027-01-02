@@ -11,6 +11,7 @@ import {
 import { AVATAR_CANVAS_SIZE } from '../data/avatarAnchors';
 import { GUILD_ROOM_META } from '../data/guildRooms';
 import { useAvatarStudioStore } from '../store/useAvatarStudioStore';
+import { FACILITY_CAPACITIES } from '../rules/guildRooms';
 import type { GuildRoomState, Mercenary, Relationship } from '../types/game';
 import {
   getAvatarPartUrl,
@@ -29,6 +30,19 @@ export const ROOM_H = 360;
 const CLINIC_BED_X = [180, 320, 436];
 const CLINIC_BED_Y = 218;
 export const STAIR_W = 220;
+/** 상호작용할 때 머리 위에 띄우는 만화 효과 */
+const EMOTE_IDS = [
+  'fx_hearts',
+  'fx_anger_vein',
+  'fx2_star_burst',
+  'fx2_clang_spark',
+  'fx2_speech_bubble',
+  'fx2_exclaim',
+  'fx2_zzz',
+] as const;
+const EMOTE_SIZE = 64;
+const EMOTE_Y = -172;
+
 export const FLOOR_ORDER = [3, 2, 1, -1] as const;
 
 export interface RoomRect {
@@ -53,7 +67,12 @@ interface MercActor {
   phase: 'idle' | 'walk_in_room' | 'to_door' | 'stair_move' | 'to_dest';
   timer: number;
   sleeping: boolean;
-  bedIdx: number;
+  /** 이 용병을 대표하는 만화 효과 */
+  signatureFx: string;
+  emote: Sprite;
+  emoteLeft: number;
+  /** 이 시간이 지나야 다른 용병과 다시 어울린다 */
+  meetCooldown: number;
 }
 
 export interface GuildSceneCallbacks {
@@ -289,6 +308,8 @@ export class GuildSceneRenderer {
       'prop_forehead_talisman',
     ].forEach((k) => urls.add(getAvatarPartUrl(k)));
 
+    EMOTE_IDS.forEach((k) => urls.add(getAvatarPartUrl(k)));
+
     for (const m of roster) {
       const rec = buildMercAppearance({
         id: m.id,
@@ -301,6 +322,7 @@ export class GuildSceneRenderer {
         facility: m.facility,
       });
       for (const layer of layoutAvatar(rec)) urls.add(getAvatarPartUrl(layer.partId));
+      if (rec.comicFxId) urls.add(getAvatarPartUrl(rec.comicFxId));
       if (m.weaponId) urls.add(getWeaponSpriteUrl('weapon_iron_sword'));
     }
 
@@ -540,7 +562,11 @@ export class GuildSceneRenderer {
       const titleStr =
         room.type === 'excavation'
           ? '+ 증축 (클릭)'
-          : `${meta.name} Lv.${room.level} (${this.getMercsInRoom(room).length}/${room.capacity})`;
+          : `${meta.name} Lv.${room.level} (${this.getMercsInRoom(room).length}/${
+              room.type === 'lounge' || room.type === 'training' || room.type === 'clinic'
+                ? FACILITY_CAPACITIES[room.type]
+                : room.capacity
+            })`;
       const lbl = new Text({
         text: titleStr,
         style: new TextStyle({
@@ -570,6 +596,11 @@ export class GuildSceneRenderer {
     return [];
   }
 
+  /** 같은 방 용병끼리 겹쳐 서지 않도록 정하는 자리 번호 */
+  private slotInRoom(room: GuildRoomState, mercId: string): number {
+    return Math.max(0, this.getMercsInRoom(room).findIndex((m) => m.id === mercId));
+  }
+
   private findTargetRoomIdForMerc(m: Mercenary): string {
     const targetType =
       m.facility === 'training' ? 'training' : m.facility === 'clinic' ? 'clinic' : 'lounge';
@@ -580,7 +611,9 @@ export class GuildSceneRenderer {
     );
   }
 
-  private buildActorContainer(m: Mercenary): { root: Container; body: Container; avatar: PixiAvatar } {
+  private buildActorContainer(
+    m: Mercenary
+  ): { root: Container; body: Container; avatar: PixiAvatar; emote: Sprite; signatureFx: string } {
     const rec = buildMercAppearance({
       id: m.id,
       name: m.name,
@@ -616,7 +649,11 @@ export class GuildSceneRenderer {
 
     root.addChild(body);
     root.addChild(nameTag);
-    return { root, body, avatar };
+    const emote = new Sprite();
+    emote.anchor.set(0.5);
+    emote.visible = false;
+    root.addChild(emote);
+    return { root, body, avatar, emote, signatureFx: rec.comicFxId ?? 'fx2_speech_bubble' };
   }
 
   private syncActors(): void {
@@ -665,7 +702,10 @@ export class GuildSceneRenderer {
         phase: 'idle',
         timer: 0.8 + Math.random() * 1.6,
         sleeping: false,
-        bedIdx: idx % 3,
+        signatureFx: built.signatureFx,
+        emote: built.emote,
+        emoteLeft: 0,
+        meetCooldown: 2 + Math.random() * 3,
       });
     });
   }
@@ -716,7 +756,17 @@ export class GuildSceneRenderer {
         }
       } else if (actor.phase === 'to_dest') {
         const dx = actor.walkTargetX - actor.x;
-        if (Math.abs(dx) < 8) actor.phase = 'idle';
+        if (Math.abs(dx) < 8) {
+          actor.phase = 'idle';
+          this.showEmote(
+            actor,
+            room.type === 'clinic'
+              ? 'fx2_zzz'
+              : room.type === 'training'
+              ? 'fx2_clang_spark'
+              : actor.signatureFx
+          );
+        }
         else {
           actor.x += Math.sign(dx) * 160 * dt;
           actor.body.scale.x = Math.sign(dx) * Math.abs(actor.body.scale.x);
@@ -725,13 +775,16 @@ export class GuildSceneRenderer {
       } else {
         // 시설별 자율 행동
         if (room.type === 'clinic') {
-          const bedX = curRect.x + CLINIC_BED_X[actor.bedIdx % CLINIC_BED_X.length];
-          actor.x += (bedX - actor.x) * Math.min(1, dt * 4);
-          actor.y = curRect.y + CLINIC_BED_Y;
-          actor.body.rotation = Math.PI * 0.45;
+          // 침대가 모자라면 바닥에 서서 차례를 기다린다
+          const slot = this.slotInRoom(room, merc.id);
+          const hasBed = slot < CLINIC_BED_X.length;
+          const restX = curRect.x + (hasBed ? CLINIC_BED_X[slot] : ROOM_W * 0.42);
+          actor.x += (restX - actor.x) * Math.min(1, dt * 4);
+          actor.y = curRect.y + (hasBed ? CLINIC_BED_Y : ROOM_H - 36);
+          actor.body.rotation = hasBed ? Math.PI * 0.45 : 0;
         } else if (room.type === 'training') {
           actor.body.rotation = 0;
-          const targetX = curRect.x + ROOM_W * 0.44;
+          const targetX = curRect.x + ROOM_W * (0.2 + 0.17 * this.slotInRoom(room, merc.id));
           actor.x += (targetX - actor.x) * Math.min(1, dt * 4);
           actor.y = curRect.y + ROOM_H - 36 - Math.abs(Math.sin(t * 6)) * 5;
           const dummy = this.dummySprites.get(room.id);
@@ -769,6 +822,73 @@ export class GuildSceneRenderer {
       this.poseArms(actor.avatar, room.type === 'clinic' ? 'rest' : room.type === 'training' ? 'punch' : moving ? 'walk' : 'rest', t);
       actor.root.position.set(actor.x, actor.y);
       actor.root.zIndex = actor.y;
+    }
+
+    this.meetNeighbors(dt);
+    for (const actor of this.actors.values()) this.stepEmote(actor, dt);
+  }
+
+  /** 머리 위에 만화 효과를 잠깐 띄운다 */
+  private showEmote(actor: MercActor, fxId: string, seconds = 2): void {
+    const tex = this.texCache.get(getAvatarPartUrl(fxId));
+    if (!tex) return;
+    actor.emote.texture = tex;
+    actor.emote.visible = true;
+    actor.emoteLeft = seconds;
+  }
+
+  private stepEmote(actor: MercActor, dt: number): void {
+    if (actor.emoteLeft <= 0) return;
+    actor.emoteLeft -= dt;
+    if (actor.emoteLeft <= 0) {
+      actor.emote.visible = false;
+      return;
+    }
+    // 누워 있으면 머리가 옆으로 가므로 그 위에 띄운다
+    const lying = actor.body.rotation !== 0;
+    actor.emote.position.set(lying ? 92 : 0, lying ? -74 : EMOTE_Y);
+    actor.emote.scale.set(EMOTE_SIZE / Math.max(1, actor.emote.texture.width));
+    actor.emote.alpha = Math.min(1, actor.emoteLeft / 0.3);
+  }
+
+  /** 라운지에서 마주친 두 용병이 멈춰 서서 관계에 맞는 반응을 보인다 */
+  private meetNeighbors(dt: number): void {
+    const free: MercActor[] = [];
+    for (const actor of this.actors.values()) {
+      actor.meetCooldown -= dt;
+      const room = this.rooms.find((r) => r.id === actor.currentRoomId);
+      if (actor.phase !== 'idle' || actor.meetCooldown > 0 || actor === this.draggingActor) continue;
+      if (!room || room.type === 'clinic' || room.type === 'training') continue;
+      free.push(actor);
+    }
+    for (let i = 0; i < free.length; i++) {
+      for (let j = i + 1; j < free.length; j++) {
+        const [a, b] = [free[i], free[j]];
+        if (a.meetCooldown > 0 || b.meetCooldown > 0) continue;
+        if (a.currentRoomId !== b.currentRoomId || Math.abs(a.x - b.x) > 90) continue;
+        const rel = this.relationships.find(
+          (r) =>
+            (r.sourceId === a.mercId && r.targetId === b.mercId) ||
+            (r.sourceId === b.mercId && r.targetId === a.mercId)
+        );
+        const shared =
+          rel?.type === 'lover'
+            ? 'fx_hearts'
+            : rel?.type === 'best_friend'
+            ? 'fx2_star_burst'
+            : rel?.type === 'rival'
+            ? 'fx2_clang_spark'
+            : rel?.type === 'nemesis'
+            ? 'fx_anger_vein'
+            : null;
+        for (const [self, other] of [[a, b], [b, a]]) {
+          self.walkTargetX = self.x;
+          self.timer = 2.4;
+          self.meetCooldown = 7 + Math.random() * 5;
+          self.body.scale.x = (other.x >= self.x ? 1 : -1) * Math.abs(self.body.scale.x);
+          this.showEmote(self, shared ?? self.signatureFx, 2.2);
+        }
+      }
     }
   }
 
@@ -809,6 +929,7 @@ export class GuildSceneRenderer {
       this.draggingActorStartY = e.clientY;
       actor.root.scale.set(1.16);
       actor.root.alpha = 0.92;
+      this.showEmote(actor, 'fx2_exclaim', 1.2);
       actor.root.zIndex = 99999;
       if (this.app) this.app.canvas.style.cursor = 'grabbing';
       return;

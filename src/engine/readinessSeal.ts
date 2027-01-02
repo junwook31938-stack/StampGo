@@ -52,7 +52,9 @@ export function computeStaffBuffs(
     ? Math.round(6 + blacksmith.stats.str * 0.22 + blacksmith.stats.vit * 0.18)
     : 0;
 
-  const travelTurnReduction = scout && scout.stats.agi + scout.stats.per >= 65 ? 1 : 0;
+  const sortieFatigueReductionPct = scout
+    ? Math.min(30, Math.round(5 + (scout.stats.agi + scout.stats.per) * 0.15))
+    : 0;
   const blindDecodeLevel = scout ? Math.min(100, Math.round(scout.stats.per * 1.45 + scout.stats.agi * 0.35)) : 0;
 
   const chemiGainBonusPct = counselor
@@ -67,7 +69,7 @@ export function computeStaffBuffs(
     trainingExpBonusPct,
     clinicHealBonusPct,
     weaponAtkBonusPct,
-    travelTurnReduction,
+    sortieFatigueReductionPct,
     blindDecodeLevel,
     chemiGainBonusPct,
     mediationBonusAffinity,
