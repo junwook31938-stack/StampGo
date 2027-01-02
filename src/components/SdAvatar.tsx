@@ -1,4 +1,5 @@
 import { useMemo, type CSSProperties } from 'react';
+import { resolveAllySpriteId } from '../data/allySprites';
 import {
   AVATAR_CANVAS_SIZE,
   AVATAR_PORTRAIT,
@@ -6,6 +7,7 @@ import {
   type AvatarSlotKey,
   type SlotAnchorConfig,
 } from '../data/avatarAnchors';
+import { WEAPONS } from '../data/weapons';
 import { useAvatarStudioStore } from '../store/useAvatarStudioStore';
 import type {
   ClassId,
@@ -13,7 +15,7 @@ import type {
   MercenaryPersonality,
   RaceId,
 } from '../types/game';
-import { getAvatarPartUrl } from '../utils/assetUrls';
+import { getAllySpriteUrl, getAvatarPartUrl, getWeaponSpriteUrl } from '../utils/assetUrls';
 import { buildMercAppearance } from '../utils/avatarBuilder';
 import { layoutAvatar, type AvatarLayer } from '../utils/avatarLayout';
 
@@ -26,6 +28,7 @@ export interface SdAvatarProps {
   fatigue?: number;
   injury?: number;
   facility?: 'idle' | 'training' | 'clinic' | 'lounge';
+  weaponId?: string;
   appearance?: MercAppearance;
   size?: 'xs' | 'sm' | 'md' | 'lg' | 'xl' | number;
   shape?: 'square' | 'circle' | 'none';
@@ -60,6 +63,24 @@ const BG_BY_CLASS: Record<ClassId, string> = {
 /** 얼굴 소품은 케미 컷신의 흑백 처리에서도 원색을 유지한다. */
 const ACCENT_SLOTS: AvatarSlotKey[] = ['traitProp'];
 
+/** 성격·컨디션에 따라 종이 인형 카드 우상단에 찰싹 붙는 미니 종이 스티커 */
+function pickCardSticker(
+  personality?: MercenaryPersonality,
+  fatigue?: number,
+  injury?: number
+): string | undefined {
+  if ((injury ?? 0) >= 40) return 'prop_cheek_bandage';
+  if ((fatigue ?? 0) >= 75) return 'fx_gloom_cloud';
+  if (!personality) return undefined;
+  if (personality.combatTemperament === 'berserker') return 'fx_anger_vein';
+  if (personality.combatTemperament === 'cowardly') return 'fx_sweat_drops';
+  if (personality.loungeHabit === 'drunkard') return 'fx2_beer_mug';
+  if (personality.loungeHabit === 'gambler') return 'fx_floating_coins';
+  if (personality.quirks.includes('greedy')) return 'fx2_gold_pouch';
+  if (personality.quirks.includes('nocturnal')) return 'fx2_chuuni_flame';
+  return undefined;
+}
+
 /**
  * 모듈형 B급 SD 아바타 공용 컴포넌트. 파츠 좌표는 전부 layoutAvatar()가 계산하고,
  * 여기서는 256×256 프레임에 앉혀 그리기만 한다.
@@ -73,6 +94,7 @@ export function SdAvatar({
   fatigue,
   injury,
   facility,
+  weaponId,
   appearance: appearanceProp,
   size = 'md',
   shape = 'square',
@@ -183,6 +205,87 @@ export function SdAvatar({
       : shape === 'circle'
       ? 'rounded-full border-[2.5px] border-[#160d07] shadow-inner'
       : 'rounded-lg border-[2.5px] border-[#160d07] shadow-inner';
+
+  // 일반 게임 화면은 페이퍼 스탠디(다이컷 종이 인형) + 장착 무기 컷아웃 + 성격 스티커로 표시
+  const useCompletedSprite =
+    !anchorOverrides && !appearanceProp && !headOverride && !faceOverride && !mercOverride;
+  if (useCompletedSprite) {
+    const spriteUrl = getAllySpriteUrl(resolveAllySpriteId({ id, raceId, classId }));
+    const spriteFilter = chemiMode
+      ? 'grayscale(100%) contrast(155%) drop-shadow(0 3px 3px rgba(22,13,7,0.5))'
+      : grayscale
+      ? 'grayscale(100%) drop-shadow(0 2px 3px rgba(22,13,7,0.4))'
+      : 'drop-shadow(0 3px 3px rgba(22,13,7,0.45))';
+    const weaponSpriteKey = weaponId ? WEAPONS[weaponId]?.spriteKey : undefined;
+    const showWeaponOverlay = !isPortrait && px >= 56 && Boolean(weaponSpriteKey);
+    const stickerId = !isPortrait && px >= 56 ? pickCardSticker(personality, fatigue, injury) : undefined;
+    return (
+      <div
+        className={`relative flex shrink-0 items-center justify-center overflow-hidden select-none ${frameClass} ${className}`}
+        style={{
+          width: px,
+          height: px,
+          backgroundColor: shape === 'none' ? 'transparent' : bgColor,
+        }}
+        title={name}
+      >
+        <img
+          src={spriteUrl}
+          alt={name}
+          draggable={false}
+          style={{
+            width: '94%',
+            height: '94%',
+            objectFit: 'contain',
+            transformOrigin: '50% 24%',
+            transform: isPortrait ? 'scale(1.52) translateY(7%)' : undefined,
+            filter: spriteFilter,
+            pointerEvents: 'none',
+          }}
+        />
+        {showWeaponOverlay && weaponSpriteKey && (
+          <img
+            src={getWeaponSpriteUrl(weaponSpriteKey)}
+            alt=""
+            draggable={false}
+            style={{
+              position: 'absolute',
+              right: '2%',
+              bottom: '2%',
+              width: '40%',
+              height: '40%',
+              objectFit: 'contain',
+              transform: 'rotate(-8deg)',
+              filter: grayscale
+                ? 'grayscale(100%) drop-shadow(0 2px 2px rgba(22,13,7,0.5))'
+                : 'drop-shadow(0 2px 3px rgba(22,13,7,0.55))',
+              pointerEvents: 'none',
+            }}
+          />
+        )}
+        {stickerId && (
+          <img
+            src={getAvatarPartUrl(stickerId)}
+            alt=""
+            draggable={false}
+            style={{
+              position: 'absolute',
+              right: '3%',
+              top: '3%',
+              width: '28%',
+              height: '28%',
+              objectFit: 'contain',
+              transform: 'rotate(8deg)',
+              filter: grayscale
+                ? 'grayscale(100%)'
+                : 'drop-shadow(0 1px 2px rgba(22,13,7,0.55))',
+              pointerEvents: 'none',
+            }}
+          />
+        )}
+      </div>
+    );
+  }
 
   return (
     <div

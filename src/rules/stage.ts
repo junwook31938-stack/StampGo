@@ -1,10 +1,12 @@
 import type {
   Contract,
+  ContractObjective,
   Expedition,
   ForceGroup,
   GuestMerc,
   GuestRecord,
   FallenMercenary,
+  InvasionPenalty,
   Mercenary,
   StageFailReason,
   StageStats,
@@ -22,6 +24,8 @@ import {
   type EnemyKindId,
   type SoldierKindId,
 } from './forces';
+import { CLUE_MILESTONES, isMidBossUnlocked } from './raid';
+import { OBJECTIVE_META } from './objectives';
 
 /**
  * 스테이지 1 (1~50턴) 규칙.
@@ -64,6 +68,9 @@ interface ContractTemplate {
   grunt: EnemyKindId;
   /** 이 가운데 한두 가지가 섞여, 누구를 보낼지가 달라진다 */
   spices: EnemyKindId[];
+  /** 특수 전투 목표 (미지정 시 annihilate) */
+  objective?: ContractObjective;
+  objectiveDurationSec?: number;
 }
 
 const TEMPLATES: ContractTemplate[] = [
@@ -99,6 +106,21 @@ const TEMPLATES: ContractTemplate[] = [
     terrainId: 'rampart',
     grunt: 'bandit',
     spices: ['crossbow', 'assassin', 'dark_knight'],
+    objective: 'defend_gate',
+    objectiveDurationSec: OBJECTIVE_META.defend_gate.defaultDurationSec,
+  },
+  {
+    title: '상단 보급 마차 호위',
+    client: '상인 조합',
+    factionName: '푸른이빨 고블린 부족',
+    description: '보급품을 실은 상단 마차를 숲길 너머 안전 지대까지 호위합니다.',
+    requestNote: '겨울을 날 물건이 이 마차 한 대에 전부 실려 있습니다. 바퀴 하나라도 성하게 숲을 빠져나가게 해 주십시오.',
+    thanksNote: '마차가 무사히 장터에 들어섰습니다! 올겨울 마을 곳간은 걱정 없겠습니다.',
+    terrainId: 'forest',
+    grunt: 'goblin',
+    spices: ['wolf', 'bandit', 'crossbow'],
+    objective: 'escort',
+    objectiveDurationSec: OBJECTIVE_META.escort.defaultDurationSec,
   },
   {
     title: '산길 통행세 분쟁',
@@ -132,6 +154,57 @@ const TEMPLATES: ContractTemplate[] = [
     terrainId: 'mountain',
     grunt: 'orc',
     spices: ['berserker', 'wyvern', 'goblin_shaman', 'wolf'],
+  },
+];
+
+/** 침공 의뢰는 초반부가 지난 이 턴부터 나온다 */
+export const INVASION_START_TURN = 10;
+
+interface InvasionTemplate extends ContractTemplate {
+  penalty: InvasionPenalty;
+}
+
+const INVASION_TEMPLATES: InvasionTemplate[] = [
+  {
+    title: '[침공] 산적단 성문 급습',
+    client: '길드 방위대',
+    factionName: '검은 송곳니 산적단',
+    description: '산적단이 성문으로 몰려옵니다. 성문이 뚫리기 전에 막아야 합니다.',
+    requestNote: '놈들이 성문 앞까지 왔습니다! 지금 막지 않으면 길드 창고까지 털립니다.',
+    thanksNote: '놈들이 물러갔습니다. 창고도 사람도 무사합니다.',
+    terrainId: 'rampart',
+    objective: 'defend_gate',
+    objectiveDurationSec: OBJECTIVE_META.defend_gate.defaultDurationSec,
+    grunt: 'bandit',
+    spices: ['crossbow', 'assassin', 'dark_knight'],
+    penalty: { summary: '골드 -140G · 명성 -8 · 장물 1개 약탈', goldLoss: 140, renownLoss: 8, loseLootCount: 1 },
+  },
+  {
+    title: '[침공] 오크 약탈대 변경 침공',
+    client: '북부 변경 백작령',
+    factionName: '붉은도끼 오크 부족',
+    description: '산을 넘어온 오크 약탈대를 국경에서 섬멸합니다.',
+    requestNote: '오크가 고개를 넘었소. 마을에 닿기 전에 쳐 주시오.',
+    thanksNote: '약탈대가 흩어졌소. 변경이 그대들에게 빚을 졌소.',
+    terrainId: 'mountain',
+    objective: 'annihilate',
+    grunt: 'orc',
+    spices: ['berserker', 'wyvern'],
+    penalty: { summary: '명성 -12 · 대기 용병 전원 피로 +12', renownLoss: 12, fatigueAll: 12 },
+  },
+  {
+    title: '[침공] 고블린 화공대 수송 습격',
+    client: '상인 조합',
+    factionName: '푸른이빨 고블린 부족',
+    description: '횃불을 든 고블린 화공대를 뚫고 수송 마차를 지켜 냅니다.',
+    requestNote: '고블린들이 기름통을 들고 수송로에 진을 쳤습니다. 마차가 타 버리면 끝장입니다!',
+    thanksNote: '마차에 그을음 하나 없습니다. 조합이 이 은혜를 기억하겠습니다.',
+    terrainId: 'forest',
+    objective: 'escort',
+    objectiveDurationSec: OBJECTIVE_META.escort.defaultDurationSec,
+    grunt: 'goblin',
+    spices: ['wolf', 'goblin_shaman'],
+    penalty: { summary: '골드 -100G · 용병 2명 부상 +14 · 추적도 -10%', goldLoss: 100, injuryRandom: 14, clueLoss: 10 },
   },
 ];
 
@@ -191,12 +264,12 @@ function createSquad(budget: number, enemies: ForceGroup[], guest?: GuestMerc): 
 }
 
 /** 의뢰에 나올 수 있는 다른 용병: 살아 있고, 우리 길드원이 아니며, 다른 의뢰에 없는 사람 */
-function freeGuests(guests: Record<string, GuestRecord>, board: Contract[]): GuestMerc[] {
+export function freeGuests(guests: Record<string, GuestRecord>, board: Contract[]): GuestMerc[] {
   const busy = new Set(board.flatMap((c) => [...c.enemies, ...c.allies].map((g) => g.guest?.id)));
   return GUEST_MERCS.filter((g) => (guests[g.id]?.fate ?? 'free') === 'free' && !busy.has(g.id));
 }
 
-const rivalLine = (rec?: GuestRecord): string =>
+export const rivalLine = (rec?: GuestRecord): string =>
   rec && rec.together > 0
     ? '지난번엔 같은 편이었지. 오늘은 저쪽이 더 줬어.'
     : rec && rec.against > 0
@@ -225,11 +298,19 @@ function createHidden(rank: Rank, threat: number, tpl: ContractTemplate, guests:
   return { ...base, kind: tpl.grunt, count: countFor(threat * 0.3, ENEMY_KINDS[tpl.grunt].cost), hint: '발자국이 눈에 보이는 수보다 많습니다.' };
 }
 
-function createContract(turn: number, slot: number, board: Contract[], guests: Record<string, GuestRecord>): Contract {
-  const usedTitles = new Set(board.map((c) => c.title));
-  const pool = TEMPLATES.filter((t) => !usedTitles.has(t.title));
-  const tpl = pool.length > 0 ? pick(pool) : TEMPLATES[0];
-  const rank = rollRank(turn, slot);
+/** 섬멸이 아닌 목표를 가진 템플릿 */
+const SPECIAL_TEMPLATES = TEMPLATES.filter((t) => t.objective && t.objective !== 'annihilate');
+
+const isSpecialObjective = (c: Contract) => c.objective === 'escort' || c.objective === 'defend_gate';
+
+/** 의뢰의 적과 아군 부대를 뽑는다 */
+function rollForces(
+  turn: number,
+  rank: Rank,
+  tpl: ContractTemplate,
+  board: Contract[],
+  guests: Record<string, GuestRecord>
+) {
   const threat = between(...RANK_THREAT[rank]);
 
   // 게시판에 같은 적이 겹치지 않게 해, 의뢰마다 보낼 사람이 달라지게 한다
@@ -249,6 +330,21 @@ function createContract(turn: number, slot: number, board: Contract[], guests: R
   const allies = createSquad(threat * between(0.5, 0.66), enemies, guest);
   const hasHidden = turn > 1 && Math.random() < RANK_HIDDEN[rank];
   if (hasHidden) enemies.push(createHidden(rank, threat, tpl, guests, free.filter((g) => g !== guest)));
+  return { threat, enemies, allies, hasHidden };
+}
+
+function createContract(
+  turn: number,
+  slot: number,
+  board: Contract[],
+  guests: Record<string, GuestRecord>,
+  forced?: ContractTemplate
+): Contract {
+  const usedTitles = new Set(board.map((c) => c.title));
+  const pool = TEMPLATES.filter((t) => !usedTitles.has(t.title));
+  const tpl = forced ?? (pool.length > 0 ? pick(pool) : TEMPLATES[0]);
+  const rank = rollRank(turn, slot);
+  const { threat, enemies, allies, hasHidden } = rollForces(turn, rank, tpl, board, guests);
 
   const themes: RewardTheme[] = ['weapon', 'trait', 'recruit'];
   // 모르는 적이 있는 의뢰는 보수를 더 준다
@@ -278,10 +374,12 @@ function createContract(turn: number, slot: number, board: Contract[], guests: R
     isBlind: false,
     expiresTurn: turn + 3 + Math.floor(Math.random() * 4),
     kind: 'normal',
+    objective: tpl.objective ?? 'annihilate',
+    objectiveDurationSec: tpl.objectiveDurationSec,
   };
 }
 
-function createMidBoss(turn: number): Contract {
+function createMidBoss(turn: number, expiresTurn: number): Contract {
   const enemies: ForceGroup[] = [
     { kind: 'goblin_chief', count: 1, name: '족장 스크릭' },
     { kind: 'goblin', count: 9 },
@@ -314,54 +412,51 @@ function createMidBoss(turn: number): Contract {
     rewardRenown: 40,
     fatigueCost: 45,
     isBlind: false,
-    expiresTurn: STAGE_1.midBoss.until,
+    expiresTurn,
     kind: 'midboss',
   };
 }
 
-function createStageBoss(turn: number, board: Contract[], guests: Record<string, GuestRecord>): Contract {
-  // 마지막 싸움에는 낯익은 얼굴이 저마다 한쪽 편에 선다
-  const free = freeGuests(guests, board).sort(
-    (a, b) => (guests[b.id]?.together ?? 0) - (guests[a.id]?.together ?? 0)
-  );
-  const [friend, rival] = free;
-  const enemies: ForceGroup[] = [
-    { kind: 'bandit_king', count: 1, name: STAGE_1.boss.name },
-    { kind: 'bandit', count: 9 },
-    { kind: 'crossbow', count: 4 },
-    { kind: 'dark_knight', count: 2 },
-    rival
-      ? { kind: 'merc', count: 1, guest: rival, hidden: true, line: rivalLine(guests[rival.id]), bounty: 150, hint: '산적왕이 이름난 용병을 사들였다는 소문이 있습니다.' }
-      : { kind: 'assassin', count: 3, hidden: true, hint: '순찰병이 소리 없이 사라지고 있습니다.' },
-  ];
+/** 기한 안에 막지 못하면 길드가 피해를 입는 침공 의뢰. 나온 턴과 다음 턴에만 나갈 수 있다 */
+export function createInvasionContract(
+  turn: number,
+  board: Contract[],
+  guests: Record<string, GuestRecord>
+): Contract {
+  const tpl = pick(INVASION_TEMPLATES);
+  const rank: Rank = turn >= 24 ? 4 : turn >= 16 ? 3 : 2;
+  const { threat, enemies, allies, hasHidden } = rollForces(turn, rank, tpl, board, guests);
+  const themes: RewardTheme[] = ['trait', 'weapon'];
+  // 같은 규모의 일반 의뢰보다 보수가 약 1.35배 많다
+  const rewardGold = Math.round(((30 + threat * 3.8) * (hasHidden ? 1.25 : 1) * 1.35) / 10) * 10;
+
   return {
-    id: `c_boss_${turn}`,
-    title: '산적왕의 요새 공략',
-    client: '왕도 수비대',
-    factionName: '검은 송곳니 산적단',
-    namedBoss: STAGE_1.boss.name,
-    description: `변경을 지배하는 산적왕의 본거지입니다. ${STAGE_1.endTurn}턴 안에 쓰러뜨려야 스테이지를 넘어갑니다.`,
-    terrainId: 'rampart',
-    difficulty: 5,
-    requestNote: '산적왕의 본거지를 찾았다. 이 싸움에 변경의 운명이 걸려 있다.',
-    thanksNote: '산적왕의 깃발이 내려갔다. 변경은 그대들을 잊지 않을 것이다.',
+    id: `c_inv_${turn}_${Math.random().toString(36).slice(2, 7)}`,
+    title: tpl.title,
+    client: tpl.client,
+    factionName: tpl.factionName,
+    description: tpl.description,
+    requestNote: tpl.requestNote,
+    thanksNote: tpl.thanksNote,
+    terrainId: tpl.terrainId,
+    difficulty: rank,
     travelTurns: 0,
     returnTurns: 0,
+    rewardTheme: pick(themes),
     enemies,
-    allies: [
-      ...(friend ? [{ kind: 'merc', count: 1, guest: friend }] : []),
-      { kind: 'spear', count: 8 },
-      { kind: 'ranger', count: 4 },
-    ],
-    slots: 5,
+    allies,
+    slots: RANK_SLOTS[rank],
     enemyCount: headcount(enemies.filter((g) => !g.hidden)),
-    enemyPowerPerUnit: 150,
-    rewardGold: 1200,
-    rewardRenown: 100,
-    fatigueCost: 40,
+    enemyPowerPerUnit: enemyPowerAt(turn),
+    rewardGold,
+    rewardRenown: 4 + rank * 4 + 10,
+    fatigueCost: 22 + rank * 6,
     isBlind: false,
-    expiresTurn: STAGE_1.endTurn,
-    kind: 'stageboss',
+    expiresTurn: turn + 1,
+    kind: 'invasion',
+    objective: tpl.objective ?? 'annihilate',
+    objectiveDurationSec: tpl.objectiveDurationSec,
+    invasionPenalty: { ...tpl.penalty },
   };
 }
 
@@ -371,47 +466,87 @@ export function survivorGold(contract: Contract, soldiersAlive: number, soldiers
   return Math.round(contract.rewardGold * FORCE_TUNING.survivorBonus * (soldiersAlive / soldiersTotal));
 }
 
-/** 마감된 의뢰를 내리고 빈자리를 채운다. 보스 의뢰는 정해진 기간에 등장한다 */
+/**
+ * 조건이 되면 게시판에 중간 보스를 올린다. 일반 의뢰는 건드리지 않아 턴 중간에도 쓸 수 있다.
+ * 턴으로는 midBoss 기간에만, 추적도를 채웠다면 잡을 때까지 남는다.
+ */
+export function withMidBoss(
+  turn: number,
+  board: Contract[],
+  expeditions: Expedition[],
+  midBossDone: boolean,
+  bossClues: number
+): Contract[] {
+  const tracked = bossClues >= CLUE_MILESTONES.midBoss;
+  if (
+    midBossDone ||
+    !isMidBossUnlocked(turn, bossClues) ||
+    (turn > STAGE_1.midBoss.until && !tracked) ||
+    board.some((c) => c.kind === 'midboss') ||
+    // 이번 턴에 이미 도전했다면 다음 턴에 다시 올린다
+    expeditions.some((e) => e.contract.kind === 'midboss')
+  ) {
+    return board;
+  }
+  return [createMidBoss(turn, tracked ? STAGE_1.endTurn : STAGE_1.midBoss.until), ...board];
+}
+
+/** 마감된 의뢰를 내리고 빈자리를 채운다. 최종 보스는 게시판이 아니라 총력 출격(rules/raid.ts)으로 싸운다 */
 export function refreshContracts(
   turn: number,
   board: Contract[],
   expeditions: Expedition[],
   midBossDone: boolean,
-  guests: Record<string, GuestRecord>
+  guests: Record<string, GuestRecord>,
+  bossClues = 0
 ): Contract[] {
   const kept = board.filter((c) => c.expiresTurn === undefined || c.expiresTurn >= turn);
-  const bosses = kept.filter((c) => c.kind && c.kind !== 'normal');
   const normal = kept.filter((c) => !c.kind || c.kind === 'normal');
-  const underway = (kind: Contract['kind']) =>
-    expeditions.some((e) => e.contract.kind === kind && e.phase !== 'returning');
+  const bosses = withMidBoss(
+    turn,
+    kept.filter((c) => c.kind === 'midboss'),
+    expeditions,
+    midBossDone,
+    bossClues
+  );
+  const invasions = kept.filter((c) => c.kind === 'invasion');
+  if (
+    turn >= INVASION_START_TURN &&
+    invasions.length === 0 &&
+    !expeditions.some((e) => e.contract.kind === 'invasion') &&
+    (turn === INVASION_START_TURN || turn % 5 === 0 || (turn >= 13 && Math.random() < 0.32))
+  ) {
+    invasions.push(createInvasionContract(turn, [...bosses, ...normal], guests));
+  }
 
-  if (
-    turn >= STAGE_1.boss.from &&
-    turn <= STAGE_1.endTurn &&
-    !bosses.some((c) => c.kind === 'stageboss') &&
-    !underway('stageboss')
-  ) {
-    bosses.unshift(createStageBoss(turn, normal, guests));
-  }
-  if (
-    !midBossDone &&
-    turn >= STAGE_1.midBoss.from &&
-    turn <= STAGE_1.midBoss.until &&
-    !bosses.some((c) => c.kind === 'midboss') &&
-    !underway('midboss')
-  ) {
-    bosses.push(createMidBoss(turn));
-  }
+  // 첫 턴이거나 게시판이 비었을 때는 특수 목표 의뢰를 적어도 한 건 올린다
+  const needsSpecial = turn === 1 || normal.length === 0;
 
   while (normal.length < STAGE_1.boardSize) {
-    normal.push(createContract(turn, normal.length, [...bosses, ...normal], guests));
+    normal.push(createContract(turn, normal.length, [...invasions, ...bosses, ...normal], guests));
   }
-  return [...bosses, ...normal];
+
+  if (needsSpecial && !normal.some(isSpecialObjective)) {
+    const last = normal.length - 1;
+    normal[last] = createContract(
+      turn,
+      last,
+      [...invasions, ...bosses, ...normal.slice(0, last)],
+      guests,
+      pick(SPECIAL_TEMPLATES)
+    );
+  }
+  return [...invasions, ...bosses, ...normal];
 }
 
 /** 급여일마다 용병 한 명에게 주는 급여 */
 export function wageOf(merc: Mercenary): number {
   return 28 + merc.level * 10;
+}
+
+/** 계약을 해지할 때 주는 퇴직금 */
+export function severanceOf(merc: Mercenary): number {
+  return wageOf(merc);
 }
 
 export function totalWages(roster: Mercenary[]): number {
@@ -450,12 +585,13 @@ export function settlePayday(gold: number, roster: Mercenary[], unpaidStreak: nu
   };
 }
 
-/** 전투 뒤 길드를 떠나는 용병을 가려낸다: 쓰러지면 사망, 부상이 한계까지 쌓이면 은퇴 */
+/** 전투 뒤 길드를 떠나는 용병을 가려낸다: 쓰러지면 사망, 부상이 한계까지 쌓이거나 강행 출격 번아웃이면 은퇴 */
 export function resolveCasualties(
   party: Mercenary[],
   fallenIds: string[],
   contractTitle: string,
-  turn: number
+  turn: number,
+  forcedBurnoutIds: string[] = []
 ): FallenMercenary[] {
   const out: FallenMercenary[] = [];
   for (const merc of party) {
@@ -463,6 +599,8 @@ export function resolveCasualties(
       out.push({ merc, fate: 'dead', turn, cause: `[${contractTitle}]에서 전사` });
     } else if (merc.injury >= STAGE_1.retireInjury) {
       out.push({ merc, fate: 'retired', turn, cause: `[${contractTitle}] 뒤 부상이 ${merc.injury}까지 쌓여 은퇴` });
+    } else if (forcedBurnoutIds.includes(merc.id)) {
+      out.push({ merc, fate: 'retired', turn, cause: `[${contractTitle}] 강행 출격 후 극심한 번아웃으로 은퇴` });
     }
   }
   return out;

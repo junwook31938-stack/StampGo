@@ -1,5 +1,6 @@
 import { stanceFor } from '../rules/battleStance';
-import { PERKS, PERK_TUNING, perksOf } from '../rules/perks';
+import { getFatigueTier } from '../rules/fatigue';
+import { PERKS, PERK_TUNING, frenzyMaxAt, perkLevelMapOf, perkScaledValue, perksOf } from '../rules/perks';
 import { AIR, ENEMY_KINDS, FORCE_TUNING as FT, GUEST_PERSONALITY, SPECIALS, groupName, headcount, specOf } from '../rules/forces';
 import { CLASSES } from '../data/classes';
 import { RACES } from '../data/races';
@@ -25,6 +26,7 @@ import type {
   ActiveSynergy,
   ClassId,
   CombatBreakdownEntry,
+  ContractObjective,
   ForceGroup,
   Mercenary,
   PerkId,
@@ -37,6 +39,15 @@ import { getVeteranBonus } from '../utils/veteranSystem';
 import { createRng } from '../utils/rng';
 import { SpatialHashGrid } from './SpatialHashGrid';
 import { computeMercenaryStats, findActiveSynergies } from './readinessSeal';
+import {
+  GRUDGE_KILL_BARK,
+  GRUDGE_OPENING_BARK,
+  OBJECTIVE_META,
+  OBJECTIVE_TUNING,
+  QUIRK_BARKS,
+  TEMPERAMENT_BARKS,
+  computeGrudgeBonusPct,
+} from '../rules/objectives';
 
 const RELATION_ACCENT: Record<'lover' | 'best_friend' | 'rival', string> = {
   lover: '#fb7185',
@@ -125,6 +136,14 @@ export class BattleSimulator {
   private ambushAt = 0;
   public announcement: BattleAnnouncement | null = null;
   private announceUntil = 0;
+  /** 호위 마차 / 성문 바리케이드. 섬멸전이면 없다 */
+  private objectiveUnit: BattleUnit | null = null;
+  private readonly objectiveKind: ContractObjective;
+  private readonly objectiveDurationSec: number;
+  /** 전투 초반에 한 번씩 던지는 대사 */
+  private openingBarks: { unit: BattleUnit; at: number; text: string }[] = [];
+  /** 겁쟁이 기질의 회피 시간 */
+  private readonly flinch: Map<string, { until: number; next: number }> = new Map();
 
   constructor(party: Mercenary[], relationships: Relationship[], config: BattleConfig) {
     this.party = party;
@@ -134,6 +153,9 @@ export class BattleSimulator {
     this.grid = new SpatialHashGrid<BattleUnit>(76);
     this.synergies = findActiveSynergies(party, relationships);
     this.positiveSynergies = this.synergies.filter((s) => s.relation.type !== 'nemesis');
+    this.objectiveKind = config.objective ?? 'annihilate';
+    this.objectiveDurationSec =
+      config.objectiveDurationSec || OBJECTIVE_META[this.objectiveKind].defaultDurationSec;
 
     this.targetZoom = headcount(config.enemies) + headcount(config.allies) <= 60 ? 1.4 : 1.0;
     this.currentZoom = this.targetZoom;
@@ -145,8 +167,9 @@ export class BattleSimulator {
       if (g.hidden) this.ambush.push(g);
       else this.spawnGroup(g, false);
     }
-    this.soldiersTotal = this.units.filter((u) => u.isAlly && !u.mercenaryId && !u.guestId).length;
-    this.alliesTotal = this.units.filter((u) => u.isAlly).length;
+    this.spawnObjective();
+    this.soldiersTotal = this.units.filter((u) => u.isAlly && !u.mercenaryId && !u.guestId && !u.isObjective).length;
+    this.alliesTotal = this.units.filter((u) => u.isAlly && !u.isObjective).length;
     this.enemiesTotal = headcount(config.enemies);
     this.ambushAt = 7 + this.rng() * 4;
   }
@@ -261,11 +284,12 @@ export class BattleSimulator {
 
       const agiSpeedMult = Math.max(0.7, 1 - (merc.stats.agi - 25) * 0.004);
       const perks = perksOf(merc);
+      const perkLevels = perkLevelMapOf(merc);
       const skillInterval =
         Math.max(2.2, weapon.weaponSkill.cooldown * stats.skillCooldownMult) *
-        (perks.includes('quick_cast') ? PERK_TUNING.quickCastRate : 1);
+        (perks.includes('quick_cast') ? perkScaledValue('quick_cast', perkLevels.quick_cast ?? 1) : 1);
 
-      this.units.push({
+      const unit: BattleUnit = {
         id: this.nextId('ally'),
         mercenaryId: merc.id,
         name: merc.name,
@@ -280,6 +304,7 @@ export class BattleSimulator {
         weaponGlowColor: weapon.glowColor,
         isHeirloomWeapon: weapon.isHeirloom,
         perks,
+        perkLevels,
         frenzy: 0,
         unyieldingUsed: false,
         weaponSkill: weapon.weaponSkill,
@@ -343,14 +368,173 @@ export class BattleSimulator {
         ...NO_AURA,
         kills: 0,
         targetId: null,
-      });
+      };
+      this.applyGrudge(unit, merc);
+      this.queueOpeningBark(unit, idx);
+      this.units.push(unit);
     });
 
     // 수호의 맹세: 시작할 때 동료 모두에게 보호막
     const shield = this.units
       .filter((u) => u.perks.includes('guardian'))
-      .reduce((sum, u) => sum + Math.round(u.maxHp * PERK_TUNING.guardianShield), 0);
+      .reduce((sum, u) => sum + Math.round(u.maxHp * perkScaledValue('guardian', this.perkLv(u, 'guardian'))), 0);
     if (shield > 0) for (const u of this.units) u.shieldHp += shield;
+  }
+
+  /** 이번 상대에게 원한이 있는 용병은 더 세게, 더 날카롭게 싸운다 */
+  private applyGrudge(u: BattleUnit, merc: Mercenary): void {
+    const faction = this.config.factionName;
+    if (!faction) return;
+    const intensity = Math.max(0, ...merc.grudges.filter((g) => g.factionName === faction).map((g) => g.intensity));
+    const pct = computeGrudgeBonusPct(intensity);
+    if (pct <= 0) return;
+    u.atk *= 1 + pct / 100;
+    u.critRate = Math.min(0.85, u.critRate + pct * 0.003);
+    u.grudgeBonusPct = pct;
+    u.grudgeFaction = faction;
+    this.battleHighlights.push(`${merc.name}이(가) ${faction}에 대한 원한을 불태웠습니다. (공격 +${pct}%)`);
+  }
+
+  /** 한 사람당 하나만: 원한이 가장 앞서고, 그다음 지형과 무기에 맞는 기벽 */
+  private queueOpeningBark(u: BattleUnit, idx: number): void {
+    const quirks = u.personality?.quirks ?? [];
+    const { terrainId } = this.config;
+    const text = u.grudgeFaction
+      ? GRUDGE_OPENING_BARK(u.grudgeFaction)
+      : terrainId === 'night' && quirks.includes('nocturnal')
+      ? QUIRK_BARKS.nocturnal
+      : terrainId === 'swamp' && quirks.includes('swamp_immune')
+      ? QUIRK_BARKS.swamp_immune
+      : u.isHeirloomWeapon && quirks.includes('heirloom_refusal')
+      ? QUIRK_BARKS.heirloom_refusal
+      : undefined;
+    if (text) this.openingBarks.push({ unit: u, at: Math.min(1.2, 0.45 + idx * 0.15), text });
+  }
+
+  /** 용병 머리 위의 만화 대사 */
+  private bark(u: BattleUnit, key: string, minInterval: number, text: string | undefined): void {
+    if (!u.mercenaryId || !text) return;
+    this.pushThrottledCallout(`bark_${key}_${u.id}`, minInterval, {
+      kind: 'bark',
+      x: u.x,
+      y: u.y - u.z - u.radius * 3.8,
+      vy: -14,
+      text,
+      color: '#fef3c7',
+      isCrit: false,
+      life: 1.3,
+      maxLife: 1.3,
+    });
+  }
+
+  private isBerserking(u: BattleUnit): boolean {
+    return u.combatTemperament === 'berserker' && u.hp <= u.maxHp * 0.5;
+  }
+
+  /** 호위전의 마차나 방어전의 성문을 세운다. 싸우지 않고, 병력 집계에도 들어가지 않는다 */
+  private spawnObjective(): void {
+    if (this.objectiveKind === 'annihilate') return;
+    const wagon = this.objectiveKind === 'escort';
+    const { arenaHeight, power } = this.config;
+    const hp = Math.round(power * (wagon ? OBJECTIVE_TUNING.wagonHpMult : OBJECTIVE_TUNING.gateHpMult));
+    const unit: BattleUnit = {
+      id: this.nextId('objective'),
+      name: wagon ? '상단 마차' : '성문 바리케이드',
+      isAlly: true,
+      isObjective: wagon ? 'wagon' : 'gate',
+      classId: 'warrior',
+      weaponStyle: 'hammer',
+      weaponColor: 0x57534e,
+      isHeirloomWeapon: false,
+      perks: [],
+      perkLevels: {},
+      frenzy: 0,
+      unyieldingUsed: false,
+      weaponSkillCooldown: 999,
+      weaponSkillInterval: 999,
+      skillPowerMult: 1,
+      comboEfficiency: 1,
+      evasion: 0,
+      lastStandChance: 0,
+      lastStandUsed: true,
+      shieldHp: 0,
+      activeSkillMotion: null,
+      activeSkillTimer: 0,
+      activeSkillDuration: 0,
+      activeSkillTriggered: false,
+      weaponOrbitAngle: 0,
+      weaponOrbitRadius: 0,
+      weaponOffsetX: 0,
+      weaponOffsetY: 0,
+      weaponGlowActive: false,
+      attackTags: [],
+      statusTag: null,
+      statusTimer: 0,
+      statusSourceId: null,
+      x: wagon ? OBJECTIVE_TUNING.wagonStartX : OBJECTIVE_TUNING.gateX,
+      y: arenaHeight * 0.5,
+      vx: 0,
+      vy: 0,
+      z: 0,
+      vz: 0,
+      hp,
+      maxHp: hp,
+      atk: 0,
+      def: wagon ? 8 : 12,
+      spd: 0,
+      range: 0,
+      critRate: 0,
+      cleaveRadius: 0,
+      knockbackPower: 0,
+      attackCooldown: 0,
+      attackInterval: 1,
+      radius: wagon ? 30 : 34,
+      facing: 1,
+      aimAngle: 0,
+      state: 'idle',
+      stateTimer: 0,
+      hitFlashTimer: 0,
+      knockbackTimer: 0,
+      squashX: 1,
+      squashY: 1,
+      weaponSwingAngle: 0,
+      weaponThrust: 0,
+      bodyColor: 0x92400e,
+      accentColor: 0xfbbf24,
+      scale: wagon ? 1.45 : 1.55,
+      isRanged: false,
+      canLeap: false,
+      isFlying: false,
+      enemySpriteId: wagon ? 'map_token_wagon' : 'prop_barricade',
+      ...NO_AURA,
+      kills: 0,
+      targetId: null,
+    };
+    this.objectiveUnit = unit;
+    this.units.push(unit);
+  }
+
+  private wagonGoalX(): number {
+    return this.config.arenaWidth - OBJECTIVE_TUNING.wagonGoalMargin;
+  }
+
+  private wagonBaseSpeed(): number {
+    return (this.wagonGoalX() - OBJECTIVE_TUNING.wagonStartX) / this.objectiveDurationSec;
+  }
+
+  /** 마차는 적에게 둘러싸이면 멈추고, 가까이 있으면 느려진다 */
+  private advanceWagon(wagon: BattleUnit, dt: number): void {
+    let close = 0;
+    let near = 0;
+    for (const e of this.units) {
+      if (e.isAlly || e.state === 'dead') continue;
+      const d = Math.hypot(e.x - wagon.x, e.y - wagon.y);
+      if (d <= 75) close++;
+      if (d <= 105) near++;
+    }
+    const pace = close >= 3 ? 0 : near >= 1 ? 0.35 : 1;
+    wagon.state = pace > 0 ? 'move' : 'idle';
+    wagon.x = Math.min(this.wagonGoalX(), wagon.x + this.wagonBaseSpeed() * pace * dt);
   }
 
   /** 적, 아군 병사, 다른 길드의 용병을 한 무리 세운다 */
@@ -365,14 +549,15 @@ export class BattleSimulator {
     const race = guest ? RACES[guest.raceId] : undefined;
     const isRanged = cls ? cls.isRanged : spec!.range > 100;
 
+    const sidePower = isAlly ? power : power * (this.config.enemyPowerMult ?? 1);
     const hp = Math.round(
-      power *
+      sidePower *
         (guest ? (isAlly ? FT.guestHp : FT.rivalHp) : isAlly ? FT.soldierHp * spec!.hp : FT.enemyHp * spec!.hp)
     );
     const atk = Math.max(
       2,
       Math.round(
-        power *
+        sidePower *
           (guest ? (isAlly ? FT.guestAtk : FT.rivalAtk) : isAlly ? FT.soldierAtk * spec!.atk : FT.enemyAtk * spec!.atk)
       )
     );
@@ -404,6 +589,7 @@ export class BattleSimulator {
         weaponGlowColor: weapon?.glowColor,
         isHeirloomWeapon: false,
         perks: [],
+        perkLevels: {},
         frenzy: 0,
         unyieldingUsed: false,
         weaponSkill: weapon?.weaponSkill,
@@ -555,8 +741,8 @@ export class BattleSimulator {
     for (let i = 0; i < this.units.length; i++) {
       const u = this.units[i];
       if (u.state === 'dead') continue;
-      if (u.isAlly) alliesAlive++;
-      else enemiesAlive++;
+      if (!u.isAlly) enemiesAlive++;
+      else if (!u.isObjective) alliesAlive++;
       if (u.mercenaryId) mercsAlive++;
       this.grid.insert(u);
     }
@@ -568,11 +754,19 @@ export class BattleSimulator {
     }
     if (this.announcement && this.elapsedSeconds >= this.announceUntil) this.announcement = null;
 
+    const objective = this.objectiveUnit;
+    if (objective && (objective.state === 'dead' || objective.hp <= 0)) {
+      return this.finalizeBattle(false, 'objective_failed');
+    }
     if (mercsAlive === 0) return this.finalizeBattle(false, 'wiped');
-    if (enemiesAlive === 0) return this.finalizeBattle(true, 'cleared');
+    if (enemiesAlive === 0 && this.ambush.length === 0) return this.finalizeBattle(true, 'cleared');
+    if (objective?.isObjective === 'gate' && this.elapsedSeconds >= this.objectiveDurationSec) {
+      return this.finalizeBattle(true, 'objective_complete');
+    }
     if (this.elapsedSeconds >= 90) return this.finalizeBattle(false, 'timeout');
     // 부대가 무너지면 남은 인원이 철수한다 (패배하더라도 전멸은 피할 수 있음)
-    if (this.alliesTotal >= 4 && alliesAlive <= this.alliesTotal * FT.retreatRatio) {
+    // 지킬 것이 남아 있는 호위·방어전에서는 철수하지 않는다
+    if (!objective && this.alliesTotal >= 4 && alliesAlive <= this.alliesTotal * FT.retreatRatio) {
       return this.finalizeBattle(false, 'retreated');
     }
 
@@ -581,6 +775,16 @@ export class BattleSimulator {
     }
 
     this.applyAuras(dt);
+
+    while (this.openingBarks.length > 0 && this.openingBarks[0].at <= this.elapsedSeconds) {
+      const { unit, text } = this.openingBarks.shift()!;
+      if (unit.state !== 'dead') this.bark(unit, 'open', 99, text);
+    }
+
+    if (objective?.isObjective === 'wagon') {
+      this.advanceWagon(objective, dt);
+      if (objective.x >= this.wagonGoalX()) return this.finalizeBattle(true, 'objective_complete');
+    }
 
     // 2) 유닛 갱신
     for (let i = 0; i < this.units.length; i++) {
@@ -626,6 +830,7 @@ export class BattleSimulator {
     for (const a of this.units) {
       if (a.isAlly !== u.isAlly || a.state === 'dead' || a === u) continue;
       const ratio = a.hp / a.maxHp;
+      if (a.isObjective && ratio >= 0.85) continue;
       if (ratio < worst) {
         worst = ratio;
         patient = a;
@@ -656,7 +861,12 @@ export class BattleSimulator {
   private healUnit(healer: BattleUnit, patient: BattleUnit, rate: number): void {
     const amount = Math.min(
       patient.maxHp - patient.hp,
-      Math.round(patient.maxHp * rate * (patient.isBoss ? FT.bossHealRate : 1))
+      Math.round(
+        patient.maxHp *
+          rate *
+          (patient.isBoss ? FT.bossHealRate : 1) *
+          (patient.isObjective ? OBJECTIVE_TUNING.objectiveHealRatio : 1)
+      )
     );
     if (amount <= 0) return;
     patient.hp += amount;
@@ -686,9 +896,14 @@ export class BattleSimulator {
     });
   }
 
+  private perkLv(u: BattleUnit, id: PerkId): number {
+    return u.perkLevels[id] ?? 1;
+  }
+
   /** 능력과 적 특징에 따른 피해 배율 */
   private situationalMult(attacker: BattleUnit, victim: BattleUnit, isSkill: boolean): number {
     const has = (id: PerkId) => attacker.perks.includes(id);
+    const scaled = (id: PerkId) => perkScaledValue(id, this.perkLv(attacker, id));
     const hpRatio = victim.hp / victim.maxHp;
     let mult = (1 + attacker.frenzy) * attacker.auraAtk * (attacker.cryTimer > 0 ? WAR_CRY_ATK : 1);
     // 이름 있는 용병은 직업마다 잘 잡는 상대가 있다
@@ -697,19 +912,24 @@ export class BattleSimulator {
       if (attacker.classId === 'archer' && victim.isFlying) mult *= FT.archerVsFlying;
       if (attacker.classId === 'barbarian' && victim.isStrong) mult *= FT.barbarianVsStrong;
     }
-    if (has('giant_hunter') && victim.isStrong) mult *= PERK_TUNING.giantMult;
-    if (has('backstab') && victim.isRanged) mult *= PERK_TUNING.backstabMult;
-    if (has('first_strike') && hpRatio > PERK_TUNING.firstStrikeHp) mult *= PERK_TUNING.firstStrikeMult;
-    if (has('finisher') && hpRatio < PERK_TUNING.finisherHp) mult *= PERK_TUNING.finisherMult;
-    if (has('armor_break')) mult *= PERK_TUNING.armorBreakMult;
+    if (has('giant_hunter') && victim.isStrong) mult *= scaled('giant_hunter');
+    if (has('backstab') && victim.isRanged) mult *= scaled('backstab');
+    if (has('first_strike') && hpRatio > PERK_TUNING.firstStrikeHp) mult *= scaled('first_strike');
+    if (has('finisher') && hpRatio < PERK_TUNING.finisherHp) mult *= scaled('finisher');
+    if (has('armor_break')) mult *= scaled('armor_break');
     else if (victim.isArmored && !isSkill) mult *= FT.armoredMult;
-    if (victim.isFlying && has('sky_piercer')) mult *= PERK_TUNING.skyMult;
+    if (victim.isFlying && has('sky_piercer')) mult *= scaled('sky_piercer');
     if (attacker.special === 'swarm') {
       const { radius, mult: each } = SPECIALS.swarm;
       const pack = this.units.filter(
         (o) => o.special === 'swarm' && o.state !== 'dead' && Math.hypot(o.x - attacker.x, o.y - attacker.y) < radius
       ).length;
       mult *= 1 + Math.min(5, pack - 1) * each;
+    }
+    if (this.isBerserking(attacker)) mult *= 1.18;
+    if (attacker.mercenaryId && attacker.personality?.quirks.includes('giant_slayer') && (victim.isStrong || victim.isBoss)) {
+      mult *= 1.15;
+      this.bark(attacker, 'giant', 9, QUIRK_BARKS.giant_slayer);
     }
     return mult;
   }
@@ -732,7 +952,15 @@ export class BattleSimulator {
   private updateUnit(u: BattleUnit, dt: number): void {
     if (u.hitFlashTimer > 0) u.hitFlashTimer = Math.max(0, u.hitFlashTimer - dt);
     if (u.knockbackTimer > 0) u.knockbackTimer = Math.max(0, u.knockbackTimer - dt);
-    if (u.attackCooldown > 0) u.attackCooldown = Math.max(0, u.attackCooldown - dt);
+    // 목표 오브젝트는 맞은 흔적만 되돌리고, 스스로 움직이거나 공격하지 않는다 (마차 전진은 advanceWagon)
+    if (u.isObjective) {
+      u.squashX += (1 - u.squashX) * Math.min(1, dt * 14);
+      u.squashY += (1 - u.squashY) * Math.min(1, dt * 14);
+      return;
+    }
+    const berserking = this.isBerserking(u);
+    if (berserking) this.bark(u, 'berserk', 10, TEMPERAMENT_BARKS.berserker);
+    if (u.attackCooldown > 0) u.attackCooldown = Math.max(0, u.attackCooldown - dt * (berserking ? 1.2 : 1));
     if (u.weaponSkill && u.weaponSkillCooldown > 0) {
       u.weaponSkillCooldown = Math.max(0, u.weaponSkillCooldown - dt);
     }
@@ -859,7 +1087,11 @@ export class BattleSimulator {
     // 신성 고리처럼 부대 전체를 돕는 스킬은 표적과 상관없이 쓴다
     if (u.weaponSkill && u.weaponSkillCooldown <= 0 && SUPPORT_MOTIONS.has(u.weaponSkill.motion)) {
       const near = this.units.filter(
-        (a) => a.isAlly === u.isAlly && a.state !== 'dead' && Math.hypot(a.x - u.x, a.y - u.y) < u.weaponSkill!.radius
+        (a) =>
+          a.isAlly === u.isAlly &&
+          a.state !== 'dead' &&
+          !(a.isObjective && u.weaponSkill!.motion === 'war_cry') &&
+          Math.hypot(a.x - u.x, a.y - u.y) < u.weaponSkill!.radius
       );
       const useful =
         u.weaponSkill.motion === 'war_cry'
@@ -911,19 +1143,8 @@ export class BattleSimulator {
     u.aimAngle = Math.atan2(dy, dx);
     u.facing = dx >= 0 ? 1 : -1;
 
-    // 겁쟁이 기질: 체력 30% 미만이면 잠시 후퇴 기동
-    if (
-      u.isAlly &&
-      u.combatTemperament === 'cowardly' &&
-      u.hp < u.maxHp * 0.3 &&
-      dist < 130
-    ) {
-      u.state = 'move';
-      u.x -= (dx / dist) * u.spd * 0.9 * dt;
-      u.y -= (dy / dist) * u.spd * 0.9 * dt;
-      this.clampToArena(u);
-      return;
-    }
+    // 겁쟁이 기질: 체력 30% 미만에서 적이 코앞이면 잠깐 물러났다가 다시 싸운다
+    if (u.combatTemperament === 'cowardly' && u.hp < u.maxHp * 0.3 && this.flinchAway(u, dt)) return;
 
     // 무기 고유 액티브 스킬 발동 체크 (사거리 여유 포함)
     if (u.weaponSkill && u.weaponSkillCooldown <= 0 && !SUPPORT_MOTIONS.has(u.weaponSkill.motion)) {
@@ -958,11 +1179,9 @@ export class BattleSimulator {
         return;
       }
       if (u.attackCooldown <= 0) {
-        const berserkRate =
-          u.combatTemperament === 'berserker' && u.hp < u.maxHp * 0.5 ? 0.72 : 1.0;
         u.state = 'windup';
         u.stateTimer = u.isAlly ? 0.12 : 0.16;
-        u.attackCooldown = (u.attackInterval * berserkRate) / u.auraSpeed;
+        u.attackCooldown = u.attackInterval / u.auraSpeed;
       } else {
         u.state = 'idle';
         u.weaponSwingAngle = Math.sin(this.elapsedSeconds * 4) * 0.08;
@@ -1004,9 +1223,34 @@ export class BattleSimulator {
     }
   }
 
+  /** 겁먹고 물러나는 중이면 true. 0.6초 물러난 뒤에는 한동안 버틴다 */
+  private flinchAway(u: BattleUnit, dt: number): boolean {
+    const threat = this.grid.findNearest(u.x, u.y, 105, (o) => o.state !== 'dead' && o.isAlly !== u.isAlly);
+    let f = this.flinch.get(u.id);
+    if (threat && (!f || this.elapsedSeconds >= f.next)) {
+      f = { until: this.elapsedSeconds + 0.6, next: this.elapsedSeconds + 2.6 };
+      this.flinch.set(u.id, f);
+      this.bark(u, 'coward', 9, TEMPERAMENT_BARKS.cowardly);
+    }
+    if (!threat || !f || this.elapsedSeconds >= f.until) return false;
+    const dx = threat.x - u.x;
+    const dy = threat.y - u.y;
+    const dist = Math.hypot(dx, dy) || 0.001;
+    u.state = 'move';
+    u.x -= (dx / dist) * u.spd * 0.9 * dt;
+    u.y -= (dy / dist) * u.spd * 0.9 * dt;
+    this.clampToArena(u);
+    return true;
+  }
+
   /** 땅에서 휘두른 무기는 높이 떠 있는 상대에게 닿지 않는다. 뛰어오르면 닿는다 */
   private canReach(attacker: BattleUnit, victim: BattleUnit): boolean {
-    return attacker.isRanged || attacker.isFlying || victim.z - attacker.z < AIR.reach;
+    return (
+      attacker.isRanged ||
+      attacker.isFlying ||
+      attacker.perks.includes('sky_piercer') ||
+      victim.z - attacker.z < AIR.reach
+    );
   }
 
   private callSpecial(u: BattleUnit, text: string, color = '#fca5a5'): void {
@@ -1057,6 +1301,7 @@ export class BattleSimulator {
       case 'fireball': {
         // 사람이 가장 많이 몰린 곳
         const foes = this.units.filter((c) => c.isAlly !== u.isAlly && c.state !== 'dead');
+        if (foes.length === 0) return false;
         const crowd = (c: BattleUnit) => foes.filter((o) => Math.hypot(o.x - c.x, o.y - c.y) < spec.radius).length;
         const spot = foes.reduce((a, b) => (crowd(b) > crowd(a) ? b : a));
         u.specialX = spot.x;
@@ -1209,6 +1454,15 @@ export class BattleSimulator {
     const best = (score: (c: BattleUnit) => number) =>
       foes.reduce<BattleUnit | null>((top, c) => (!top || score(c) > score(top) ? c : top), null);
 
+    // 적은 마차나 성문을 우선 노린다. 전사에게 붙잡히면 그 전사부터 상대한다
+    const objective = this.objectiveUnit;
+    if (!u.isAlly && objective && objective.state !== 'dead') {
+      const blocker = u.isFlying ? null : foes.find((c) => c.raceId && c.classId === 'warrior' && dist(c) < FT.tauntRadius);
+      if (blocker) return blocker;
+      const reach = dist(objective);
+      if (reach <= 360 || foes.every((c) => c === objective || reach * 0.65 <= dist(c))) return objective;
+    }
+
     if (u.hunt !== 'near') {
       // 전사는 뒤로 새는 적을 붙잡는다. 나는 적은 붙잡지 못한다
       const blocker = u.isFlying ? null : foes.find((c) => c.raceId && c.classId === 'warrior' && dist(c) < FT.tauntRadius);
@@ -1276,6 +1530,7 @@ export class BattleSimulator {
     u.activeSkillTriggered = false;
     u.weaponSkillCooldown = u.weaponSkillInterval;
     this.weaponSkillCount += 1;
+    if (u.combatTemperament === 'stoic_mind') this.bark(u, 'stoic', 11, TEMPERAMENT_BARKS.stoic_mind);
     if (u.mercenaryId) {
       const bd = this.breakdownMap.get(u.mercenaryId);
       if (bd) {
@@ -1615,7 +1870,8 @@ export class BattleSimulator {
           if (ally.isAlly !== u.isAlly || ally.state === 'dead') continue;
           if (Math.hypot(ally.x - u.x, ally.y - u.y) > skill.radius * 1.3) continue;
           this.healUnit(u, ally, 0.09 * u.skillPowerMult);
-          ally.shieldHp = Math.max(ally.shieldHp, Math.round(ally.maxHp * 0.07 * u.skillPowerMult));
+          const shieldRatio = ally.isObjective ? OBJECTIVE_TUNING.objectiveHealRatio : 1;
+          ally.shieldHp = Math.max(ally.shieldHp, Math.round(ally.maxHp * 0.07 * u.skillPowerMult * shieldRatio));
         }
 
         // 주변 적 정화 피해 + holy 태그
@@ -1723,6 +1979,7 @@ export class BattleSimulator {
   ): boolean {
     // 민첩(AGI) 회피 체크
     if (victim.isAlly && this.rng() < victim.evasion) {
+      if (victim.combatTemperament === 'cautious') this.bark(victim, 'cautious', 10, TEMPERAMENT_BARKS.cautious);
       this.pushThrottledCallout(`evade_${victim.id}`, 0.45, {
         kind: 'damage',
         x: victim.x,
@@ -1739,9 +1996,6 @@ export class BattleSimulator {
 
     const isCrit = this.rng() < attacker.critRate;
     const variance = 0.9 + this.rng() * 0.2;
-    const berserkDmgMult =
-      attacker.combatTemperament === 'berserker' && attacker.hp < attacker.maxHp * 0.5 ? 1.25 : 1.0;
-
     let reactionMult = 1.0;
     const appliedTag = explicitTag ?? attacker.attackTags[0];
 
@@ -1754,7 +2008,9 @@ export class BattleSimulator {
           reactionMult =
             rule.kind === 'combo'
               ? (1 + (rule.damageMult - 1) * attacker.comboEfficiency) *
-                (attacker.perks.includes('combo_master') ? PERK_TUNING.comboBonus : 1)
+                (attacker.perks.includes('combo_master')
+                  ? perkScaledValue('combo_master', this.perkLv(attacker, 'combo_master'))
+                  : 1)
               : rule.damageMult;
           if (rule.kind === 'combo') {
             this.comboCount += 1;
@@ -1819,7 +2075,7 @@ export class BattleSimulator {
     const rawDmg =
       attacker.atk *
       this.situationalMult(attacker, victim, explicitTag !== undefined) *
-      dmgMult * berserkDmgMult * (isCrit ? 1.75 : 1.0) * variance * reactionMult;
+      dmgMult * (isCrit ? 1.75 : 1.0) * variance * reactionMult;
     let finalDmg = Math.max(2, Math.round(rawDmg * victim.auraTaken - victim.def * 0.45));
 
     // 보호막 우선 흡수
@@ -1832,7 +2088,7 @@ export class BattleSimulator {
     victim.hp -= finalDmg;
     if (victim.isRanged && (attacker.classId === 'rogue' || attacker.perks.includes('backstab'))) victim.healSilenced = true;
     if (attacker.perks.includes('vampire') && attacker.state !== 'dead') {
-      attacker.hp = Math.min(attacker.maxHp, attacker.hp + finalDmg * PERK_TUNING.vampireRate);
+      attacker.hp = Math.min(attacker.maxHp, attacker.hp + finalDmg * perkScaledValue('vampire', this.perkLv(attacker, 'vampire')));
     }
     if (attacker.special === 'drain') attacker.hp = Math.min(attacker.maxHp, attacker.hp + finalDmg * SPECIALS.drain.mult);
     victim.hitFlashTimer = 0.11;
@@ -1850,7 +2106,7 @@ export class BattleSimulator {
     // 꺼지지 않는 불: 전투마다 한 번 다시 일어선다
     if (victim.hp <= 0 && !victim.unyieldingUsed && victim.perks.includes('unyielding')) {
       victim.unyieldingUsed = true;
-      victim.hp = Math.round(victim.maxHp * PERK_TUNING.unyieldingHp);
+      victim.hp = Math.round(victim.maxHp * perkScaledValue('unyielding', this.perkLv(victim, 'unyielding')));
       this.callPerk(victim, 'unyielding');
     }
 
@@ -1909,7 +2165,7 @@ export class BattleSimulator {
 
     // 가시 갑옷: 때린 적에게 되돌려준다
     if (victim.perks.includes('thorns') && attacker.state !== 'dead') {
-      const back = Math.round(victim.atk * PERK_TUNING.thornsRate);
+      const back = Math.round(victim.atk * perkScaledValue('thorns', this.perkLv(victim, 'thorns')));
       attacker.hp -= back;
       attacker.hitFlashTimer = 0.11;
       const bd = victim.mercenaryId ? this.breakdownMap.get(victim.mercenaryId) : undefined;
@@ -2094,16 +2350,21 @@ export class BattleSimulator {
     killer.kills += 1;
     if (killer.perks.includes('chain_strike')) {
       killer.attackCooldown = 0;
-      killer.weaponSkillCooldown = Math.max(0, killer.weaponSkillCooldown - PERK_TUNING.chainCooldownCut);
+      const cut = perkScaledValue('chain_strike', this.perkLv(killer, 'chain_strike'));
+      killer.weaponSkillCooldown = Math.max(0, killer.weaponSkillCooldown - cut);
       this.callPerk(killer, 'chain_strike', 0.5);
     }
-    if (killer.perks.includes('frenzy') && killer.frenzy < PERK_TUNING.frenzyMax) {
-      killer.frenzy = Math.min(PERK_TUNING.frenzyMax, killer.frenzy + PERK_TUNING.frenzyPerKill);
+    const frenzyMax = frenzyMaxAt(this.perkLv(killer, 'frenzy'));
+    if (killer.perks.includes('frenzy') && killer.frenzy < frenzyMax) {
+      killer.frenzy = Math.min(frenzyMax, killer.frenzy + perkScaledValue('frenzy', this.perkLv(killer, 'frenzy')));
       this.callPerk(killer, 'frenzy', 0.8);
     }
 
     if (!victim.isAlly) {
       this.enemiesKilled += 1;
+      if (killer.grudgeFaction) this.bark(killer, 'kill', 8, GRUDGE_KILL_BARK);
+      else if (killer.personality?.quirks.includes('greedy')) this.bark(killer, 'kill', 10, QUIRK_BARKS.greedy);
+      else if (killer.combatTemperament === 'aggressive') this.bark(killer, 'kill', 11, TEMPERAMENT_BARKS.aggressive);
       this.newDecals.push({
         id: this.nextId('corpse'),
         kind: 'corpse',
@@ -2158,7 +2419,7 @@ export class BattleSimulator {
 
     let cx = this.config.arenaWidth * 0.45;
     let cy = this.config.arenaHeight * 0.5;
-    const livingAllies = this.units.filter((u) => u.isAlly && u.state !== 'dead');
+    const livingAllies = this.units.filter((u) => u.isAlly && !u.isObjective && u.state !== 'dead');
     if (livingAllies.length > 0) {
       cx = livingAllies.reduce((sum, a) => sum + a.x, 0) / livingAllies.length;
       cy = livingAllies.reduce((sum, a) => sum + a.y, 0) / livingAllies.length;
@@ -2238,7 +2499,7 @@ export class BattleSimulator {
     this.activeCutin = null;
     this.slowMoTimer = 0;
 
-    const allies = this.units.filter((u) => u.isAlly);
+    const allies = this.units.filter((u) => u.isAlly && !u.isObjective);
     const mercs = allies.filter((u) => u.mercenaryId);
     const soldiers = allies.filter((u) => !u.mercenaryId && !u.guestId);
     const guests = allies.filter((u) => u.guestId);
@@ -2260,7 +2521,11 @@ export class BattleSimulator {
           bd.damageTaken = Math.max(bd.damageTaken, Math.round(Math.max(0, a.maxHp - a.hp)));
         }
         const lostRatio = 1 - Math.max(0, a.hp) / a.maxHp;
-        const injuryAdd = a.state === 'dead' ? 42 : lostRatio > 0.55 ? Math.round(lostRatio * 28) : 0;
+        const baseInjury = lostRatio > 0.55 ? Math.round(lostRatio * 28) : 0;
+        // 지친 채 나간 용병은 살아 돌아와도 더 크게 다친다
+        const tier = getFatigueTier(this.party.find((m) => m.id === a.mercenaryId)?.fatigue ?? 0);
+        const injuryAdd =
+          a.state === 'dead' ? 42 : Math.round(baseInjury * tier.injuryMult) + tier.flatOverworkInjury;
         allyInjuryMap[a.mercenaryId] = injuryAdd;
         if (a.state === 'dead') fallenMercIds.push(a.mercenaryId);
 
@@ -2327,7 +2592,7 @@ export class BattleSimulator {
     let enemiesAlive = 0;
     for (let i = 0; i < this.units.length; i++) {
       const u = this.units[i];
-      if (u.state === 'dead') continue;
+      if (u.state === 'dead' || u.isObjective) continue;
       if (u.mercenaryId) alliesAlive++;
       else if (!u.isAlly) enemiesAlive++;
       else if (!u.guestId) soldiersAlive++;
@@ -2351,8 +2616,33 @@ export class BattleSimulator {
       isSlowMo: this.slowMoTimer > 0,
       activeCutin: this.activeCutin,
       cameraZoom: Number(this.currentZoom.toFixed(2)),
+      objectiveProgress: this.objectiveSnapshot(),
       finished: this.finished,
       result: this.result,
+    };
+  }
+
+  private objectiveSnapshot(): BattleHudSnapshot['objectiveProgress'] {
+    const unit = this.objectiveUnit;
+    if (!unit) return null;
+    let progress: number;
+    let remainingSec: number;
+    if (unit.isObjective === 'wagon') {
+      const start = OBJECTIVE_TUNING.wagonStartX;
+      progress = (unit.x - start) / (this.wagonGoalX() - start);
+      remainingSec = Math.max(0, Math.ceil((this.wagonGoalX() - unit.x) / this.wagonBaseSpeed()));
+    } else {
+      progress = this.elapsedSeconds / this.objectiveDurationSec;
+      remainingSec = Math.max(0, Math.ceil(this.objectiveDurationSec - this.elapsedSeconds));
+    }
+    return {
+      kind: this.objectiveKind,
+      label: OBJECTIVE_META[this.objectiveKind].label,
+      hp: Math.max(0, Math.round(unit.hp)),
+      maxHp: unit.maxHp,
+      progressPct: Math.round(Math.max(0, Math.min(1, progress)) * 100),
+      remainingSec,
+      completed: this.result?.endReason === 'objective_complete',
     };
   }
 

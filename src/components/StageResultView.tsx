@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Coins, RotateCcw, Skull, Swords, Trophy, Users } from 'lucide-react';
+import { Coins, Home, RotateCcw, Skull, Swords, Trophy, Users } from 'lucide-react';
 import { STAGE_1 } from '../rules/stage';
 import { useGameStore } from '../store/useGameStore';
 import type { StageFailReason } from '../types/game';
@@ -24,6 +24,7 @@ export function StageResultView() {
   const status = useGameStore((s) => s.stageStatus);
   const failReason = useGameStore((s) => s.stageFailReason);
   const newGame = useGameStore((s) => s.newGame);
+  const setShowMainMenu = useGameStore((s) => s.setShowMainMenu);
   const [confirming, setConfirming] = useState(false);
 
   const cleared = status === 'cleared';
@@ -77,7 +78,15 @@ export function StageResultView() {
                   <CharacterAvatar merc={f.merc} size="xs" shape="circle" />
                   <div className="min-w-0 text-xs">
                     <div className="font-black text-[#22140a]">
-                      {f.merc.name} Lv.{f.merc.level} ({f.fate === 'dead' ? '사망' : '은퇴'})
+                      {f.merc.name} Lv.{f.merc.level} (
+                      {f.fate === 'dead'
+                        ? '사망'
+                        : f.fate === 'dismissed'
+                        ? '해고'
+                        : f.fate === 'sold'
+                        ? '이적'
+                        : '은퇴'}
+                      )
                     </div>
                     <div className="truncate font-bold text-stone-600" title={f.cause}>
                       {f.turn}턴 {f.cause}
@@ -89,14 +98,24 @@ export function StageResultView() {
           </div>
         )}
 
-        <button
-          type="button"
-          onClick={() => (confirming ? newGame() : setConfirming(true))}
-          className="brass-btn mx-auto mt-6 flex min-h-[50px] items-center gap-2 rounded-xl px-8 text-base font-black"
-        >
-          <RotateCcw className="h-5 w-5" />
-          {confirming ? '한 번 더 누르면 처음부터 시작합니다' : '새 게임'}
-        </button>
+        <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
+          <button
+            type="button"
+            onClick={() => (confirming ? newGame() : setConfirming(true))}
+            className="brass-btn flex min-h-[50px] items-center gap-2 rounded-xl px-8 text-base font-black"
+          >
+            <RotateCcw className="h-5 w-5" />
+            {confirming ? '한 번 더 누르면 처음부터 시작합니다' : '새 게임'}
+          </button>
+          <button
+            type="button"
+            onClick={() => setShowMainMenu(true)}
+            className="steel-btn flex min-h-[50px] items-center gap-2 rounded-xl px-6 text-base font-black"
+          >
+            <Home className="h-5 w-5" />
+            메인 메뉴로
+          </button>
+        </div>
       </div>
     </div>
   );

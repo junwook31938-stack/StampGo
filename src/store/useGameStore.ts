@@ -2,41 +2,78 @@ import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import {
   GUILD_ROOM_META,
-  ROOM_CAPACITY_BY_LEVEL,
+  computeGuildRoomBuffs,
   createInitialGuildRooms,
+  getRoomCapacity,
 } from '../data/guildRooms';
-import { sealFromWinRate } from '../engine/battleSetup';
+import { effectiveStaffSlotsForParty, sealFromWinRate } from '../engine/battleSetup';
 import { computeStaffBuffs, evaluateReadinessSeal } from '../engine/readinessSeal';
 import {
   EMPTY_STAGE_STATS,
   STAGE_1,
   checkStageFail,
+  createInvasionContract,
   refreshContracts,
   resolveCasualties,
   settlePayday,
+  severanceOf,
   survivorGold,
+  withMidBoss,
 } from '../rules/stage';
+import {
+  CLUE_MILESTONES,
+  INTEL_ROOM_CLUE_PER_LEVEL,
+  RAID_WING_DEBUFF_PCT,
+  SCOUT_STAFF_CLUE_BONUS,
+  STAGE_1_RAID_FRONTS,
+  clueGainForContract,
+  createStage1RaidContract,
+  isStageBossUnlocked,
+} from '../rules/raid';
 import { WEAPONS } from '../data/weapons';
 import { LOUNGE_HABITS } from '../data/traits';
 import { handOverWeapon } from '../rules/armory';
-import { PERKS, PERK_TUNING, hasPerk } from '../rules/perks';
+import {
+  MAX_PERK_LEVEL,
+  PERKS,
+  learnedPerkLevelOf,
+  learnedPerksOf,
+  perkLevelOf,
+  perkScaledValue,
+  perkSlotCap,
+} from '../rules/perks';
 import { JOIN_CHANCE, guestById, hireCostOf, recordGuests, toCandidate } from '../rules/guests';
 import { createRng } from '../utils/rng';
-import { FEAST_RELIEF, PURSE_GOLD, rollRewards } from '../rules/rewards';
-import { FACILITY_CAPACITIES, settleRooms } from '../rules/guildRooms';
+import { FEAST_RELIEF, PURSE_GOLD_LOW, RECRUIT_VOUCHER_COST, rollRewards } from '../rules/rewards';
+import {
+  GUILD_CARE_ACTIONS,
+  MERC_UNAVAILABLE_LABELS,
+  getFacilityCapacities,
+  isMercAvailableForSortie,
+  settleRooms,
+} from '../rules/guildRooms';
+import { FATIGUE_FORCED_MARCH_THRESHOLD, getFatigueTier, hasForcedMarchMembers } from '../rules/fatigue';
+import { PETITION_EFFECTS, generateTurnPetitions } from '../rules/petitions';
 import { computeVeteranTier, getStatSum } from '../utils/veteranSystem';
+import { computeWorldEventModifiers } from '../rules/worldEvents';
+import { generateShopOffers, lootSellPrice, mercSalePrice, rollBattleLoot, weaponSellPrice } from '../rules/shop';
 import type { BattleResult } from '../types/battle';
 import type {
+  ActiveRaidState,
+  BattleAuditSnapshot,
   Contract,
   Expedition,
   FacilitySlot,
   FacilityTarget,
   FallenMercenary,
+  GuildCareActionId,
+  GuildPetition,
   GuildRoomState,
   GuildRoomType,
   MainTab,
   Mercenary,
   MercenaryStats,
+  MercUnavailableReason,
   Relationship,
   RewardOption,
   StaffRole,
@@ -47,6 +84,11 @@ import type {
   UpcomingWorldEvent,
   WorldEventForecast,
   GuestRecord,
+  RaidFrontId,
+  RaidFrontOutcome,
+  LootItem,
+  ShopOffer,
+  ConsumableItem,
 } from '../types/game';
 
 const STAFF_ROLE_IDS: StaffRole[] = ['instructor', 'healer', 'blacksmith', 'scout', 'counselor'];
@@ -595,7 +637,7 @@ interface GameState {
   gold: number;
   renown: number;
   activeTab: MainTab;
-  modal: 'none' | 'scout' | 'forge';
+  modal: 'none' | 'scout' | 'shop' | 'forge';
   selectedRosterMercId: string;
   roster: Mercenary[];
   scoutCandidates: Mercenary[];
@@ -611,6 +653,10 @@ interface GameState {
   armory: string[];
   /** 이긴 뒤 아직 고르지 않은 보상 */
   pendingRewards: RewardOption[];
+  /** 아직 팔지 않은 전리품·장물 */
+  lootBag: LootItem[];
+  /** 이번 턴의 상점 진열품 */
+  shopOffers: ShopOffer[];
   worldForecast: WorldEventForecast;
   upcomingEvents: UpcomingWorldEvent[];
   eventFeed: FeedEntry[];
@@ -626,11 +672,20 @@ interface GameState {
     bountyGold: number;
     /** 영입 후보로 찾아온 다른 용병 */
     joiners: string[];
+    droppedLoot?: LootItem[];
   } | null;
+  /** 직전 전투의 실제 조건과 결과 (개발자 검증용, 저장하지 않는다) */
+  lastBattleAudit: BattleAuditSnapshot | null;
   stageStatus: StageStatus;
   stageFailReason: StageFailReason | null;
   stageStats: StageStats;
   midBossDone: boolean;
+  /** 산적왕 추적도 0~100 */
+  bossClues: number;
+  /** 총력 출격 편성 화면이 열려 있는지 (저장하지 않는다) */
+  raidSetupOpen: boolean;
+  /** 진행 중인 총력 출격 */
+  activeRaid: ActiveRaidState | null;
   /** 다른 길드의 용병과 쌓인 인연 */
   guests: Record<string, GuestRecord>;
   unpaidStreak: number;
@@ -638,8 +693,20 @@ interface GameState {
   /** 급여일에 떠난 용병처럼, 확인하기 전까지 화면에 띄워 둘 소식 */
   leaverNotice: FallenMercenary[];
   toast: ToastNotice | null;
+  /** 이번 턴에 올라온 결재 서류 */
+  petitions: GuildPetition[];
+  /** 이번 턴에 유료 관리 결재를 받은 용병 */
+  careUsedMercIds: string[];
+  /** 무료 면담을 마지막으로 쓴 턴 */
+  freeAdviseTurn: number;
+  /** 메인 메뉴 표시 여부 (저장하지 않아 새로 열면 항상 메뉴부터) */
+  showMainMenu: boolean;
+  /** 상점에서 사 두고 아직 쓰지 않은 보급품 */
+  consumableBag: ConsumableItem[];
 
   // Actions
+  setShowMainMenu: (show: boolean) => void;
+  useConsumableItem: (itemId: string, targetMercId?: string) => { ok: boolean; message?: string };
   setActiveTab: (tab: MainTab) => void;
   setModal: (modal: GameState['modal']) => void;
   selectContract: (contractId: string) => void;
@@ -655,15 +722,38 @@ interface GameState {
   ) => { ok: boolean; message?: string };
   adviseMercenary: (mercId: string) => void;
   clearToast: () => void;
-  dispatchExpedition: (forecastWinRate?: number) => void;
+  dispatchExpedition: (forecastWinRate?: number, allowForcedMarch?: boolean) => void;
+  dismissMercenary: (mercId: string) => { ok: boolean; message?: string };
+  applyGuildCare: (mercId: string, actionId: GuildCareActionId) => { ok: boolean; message?: string };
+  resolvePetition: (petitionId: string, decision: 'approve' | 'reject') => { ok: boolean; message?: string };
   newGame: () => void;
   endTurn: () => void;
   settleBattle: (expeditionId: string, result: BattleResult) => void;
+  openRaidSetup: () => void;
+  closeRaidSetup: () => void;
+  launchGrandAssault: (
+    assignments: Record<RaidFrontId, string[]>,
+    allowForcedMarch?: boolean
+  ) => { ok: boolean; message?: string };
+  /** 중간 브리핑에서 다음 전선을 투입한다 */
+  advanceGrandAssault: () => void;
+  /** 중간 브리핑에서 남은 전선을 포기한다 */
+  abortGrandAssault: () => void;
   mediateConflict: (relId: string) => void;
   hireScout: (candidateId: string) => void;
   takeReward: (index: number, wielderId?: string) => void;
   dismissLastSettled: () => void;
   dismissLeaverNotice: () => void;
+  sellLootItem: (lootId: string) => { ok: boolean; message?: string };
+  sellAllLoot: () => { ok: boolean; count: number; totalGold: number };
+  sellArmoryWeapon: (weaponId: string) => { ok: boolean; message?: string };
+  buyShopOffer: (offerId: string, targetMercId?: string) => { ok: boolean; message?: string };
+  sellMercenary: (mercId: string, buyerGuildName: string) => { ok: boolean; message?: string };
+  /** 개발자 검증용 치트 */
+  devGrantGold: (delta: number) => void;
+  devAdjustMercCondition: (mercId: string, fatigueDelta: number, injuryDelta: number) => void;
+  devAddClues: (delta: number) => void;
+  devSpawnInvasion: () => void;
 }
 
 const INITIAL_UPCOMING_EVENTS: UpcomingWorldEvent[] = [
@@ -698,7 +788,7 @@ const INITIAL_UPCOMING_EVENTS: UpcomingWorldEvent[] = [
     id: 'ue_festival',
     tag: '축제',
     title: '왕국 수확 축제',
-    description: '의뢰 보상 골드 및 명성 획득량이 15% 상승합니다.',
+    description: '의뢰 보수·명성 +20%, 장물 매각가 +15% 상승합니다.',
     status: 'upcoming',
     turnsLeft: 5,
     iconKind: 'festival',
@@ -724,6 +814,125 @@ function growStatsOnLevelUp(stats: MercenaryStats): MercenaryStats {
   return next;
 }
 
+/** 경험치를 더하고, 100을 넘기면 레벨을 올린다 */
+function gainExp(m: Mercenary, amount: number): Mercenary {
+  const total = m.exp + amount;
+  if (total < 100) return { ...m, exp: total };
+  return { ...m, level: m.level + 1, exp: total % 100, stats: growStatsOnLevelUp(m.stats) };
+}
+
+function addChronicle(
+  m: Mercenary,
+  turn: number,
+  category: Mercenary['chronicle'][number]['category'],
+  summary: string
+): Mercenary {
+  return {
+    ...m,
+    chronicle: [{ id: `ch_${category}_${Date.now()}_${m.id}`, turn, category, summary }, ...m.chronicle].slice(0, 20),
+  };
+}
+
+const relieve = (value: number, amount: number) => Math.max(0, value - amount);
+
+const warnToast = (text: string): ToastNotice => ({ id: Date.now(), text, tone: 'warn' });
+
+/** 해당 용병이 맡던 직책을 비운다 */
+const releaseStaff = (slots: StaffSlotState[], mercId: string): StaffSlotState[] =>
+  effectiveStaffSlotsForParty(slots, [mercId]);
+
+const errandBlockMessage = (name: string) => `${name}은(는) 외주 호위 중이라 지금은 변경할 수 없습니다.`;
+
+const pushFeed = (feed: FeedEntry[], turn: number, text: string): FeedEntry[] =>
+  [
+    { id: `feed_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`, turn, text, tone: 'info' as const },
+    ...feed,
+  ].slice(0, 24);
+
+const clampClues = (value: number) => Math.max(0, Math.min(100, value));
+
+/** 추적도가 이번에 넘어선 고비의 알림 문구 */
+function clueMilestoneText(before: number, after: number): string | null {
+  if (before < CLUE_MILESTONES.stageBoss && after >= CLUE_MILESTONES.stageBoss) {
+    return `👑 산적왕 추적도 ${after}%! ${STAGE_1.boss.name}의 요새를 찾았습니다. 총력 출격이 가능합니다.`;
+  }
+  if (before < CLUE_MILESTONES.midBoss && after >= CLUE_MILESTONES.midBoss) {
+    return `🔎 산적왕 추적도 ${after}%! 중간 보스의 행적이 드러났습니다.`;
+  }
+  return null;
+}
+
+const blackmarketLevelOf = (guildRooms: GuildRoomState[]): number =>
+  guildRooms.find((r) => r.type === 'blackmarket')?.level ?? 0;
+
+/** 상점에 이미 가진 무기가 겹쳐 올라오지 않도록 모은다 */
+const ownedWeaponIds = (armory: string[], roster: Mercenary[]): string[] => [
+  ...armory,
+  ...roster.map((m) => m.weaponId),
+];
+
+/** 대륙 사건의 적 강화를 출격하는 의뢰에 새긴다. 관전·스킵·감사 기록이 모두 같은 전력을 본다 */
+function withEventPower(contract: Contract, events: UpcomingWorldEvent[]): Contract {
+  const { enemyPowerMult } = computeWorldEventModifiers(events);
+  return enemyPowerMult === 1
+    ? contract
+    : { ...contract, enemyPowerMult: (contract.enemyPowerMult ?? 1) * enemyPowerMult };
+}
+
+/** 아직 전투를 마치지 않은 전선(진행 중 포함)에 편성된 용병 */
+function pendingRaidMercIds(raid: ActiveRaidState | null): string[] {
+  if (!raid) return [];
+  return raid.queue.slice(raid.outcomes.length).flatMap((id) => raid.assignments[id]);
+}
+
+/** 대기 중인 전선의 용병도 원정대 ID를 미리 받아 다른 일에 쓰지 못하게 한다 */
+const raidExpeditionId = (raidKey: number, frontId: RaidFrontId) => `exp_raid_${raidKey}_${frontId}`;
+
+/** 전선 하나를 전투 대기 원정대로 만든다 */
+function deployRaidFront(
+  state: Pick<
+    GameState,
+    'turn' | 'guests' | 'roster' | 'relationships' | 'staffSlots' | 'guildRooms' | 'upcomingEvents'
+  >,
+  expId: string,
+  frontId: RaidFrontId,
+  mercIds: string[],
+  citadelDebuffPct: number
+): { expedition: Expedition; roster: Mercenary[] } {
+  const contract = withEventPower(
+    createStage1RaidContract(frontId, state.turn, state.guests, citadelDebuffPct),
+    state.upcomingEvents
+  );
+  const party = mercIds.flatMap((id) => state.roster.find((m) => m.id === id) ?? []);
+  const partyIds = party.map((m) => m.id);
+  const buffs = computeStaffBuffs(state.staffSlots, state.roster, state.guildRooms);
+  const expedition: Expedition = {
+    id: expId,
+    contract,
+    partyIds,
+    forcedMarchIds: hasForcedMarchMembers(party).map((m) => m.id),
+    phase: 'arrived',
+    turnsRemaining: 0,
+    totalPhaseTurns: 1,
+    dispatchedTurn: state.turn,
+    battleSeed: Math.floor(Math.random() * 2 ** 32),
+    sealKind: evaluateReadinessSeal(party, contract, state.relationships, buffs).seal,
+    forecastWinRateShown: null,
+    raidFrontId: frontId,
+  };
+  const roster = state.roster.map((m): Mercenary =>
+    partyIds.includes(m.id)
+      ? addChronicle(
+          { ...m, expeditionId: expId, facility: 'idle', staffRole: null },
+          state.turn,
+          'battle',
+          `[${contract.title}] 총력 출격`
+        )
+      : m
+  );
+  return { expedition, roster };
+}
+
 type GameData = {
   [K in keyof GameState as GameState[K] extends (...args: never[]) => unknown ? never : K]: GameState[K];
 };
@@ -731,6 +940,7 @@ type GameData = {
 /** 새 게임의 시작 상태. 의뢰 게시판은 매번 새로 뽑는다 */
 function createInitialState(): GameData {
   const contracts = refreshContracts(1, [], [], false, {});
+  const guildRooms = createInitialGuildRooms();
   return {
     turn: 1,
     maxTurns: 200,
@@ -745,12 +955,19 @@ function createInitialState(): GameData {
     contracts,
     selectedContractId: contracts[0].id,
     partyIds: [],
-    guildRooms: createInitialGuildRooms(),
+    guildRooms,
     lastRoomFx: null,
     expeditions: [],
     staffSlots: INITIAL_STAFF_SLOTS,
     armory: ['frost_staff'],
     pendingRewards: [],
+    lootBag: [],
+    shopOffers: generateShopOffers(
+      1,
+      0,
+      ownedWeaponIds(['frost_staff'], INITIAL_ROSTER),
+      computeWorldEventModifiers(INITIAL_UPCOMING_EVENTS)
+    ),
     worldForecast: {
       id: 'wf_1',
       title: '독안개 늪지 언데드 대이동',
@@ -768,15 +985,30 @@ function createInitialState(): GameData {
       },
     ],
     lastSettled: null,
+    lastBattleAudit: null,
     leaverNotice: [],
     stageStatus: 'playing' as const,
     stageFailReason: null,
     stageStats: { ...EMPTY_STAGE_STATS },
     midBossDone: false,
+    bossClues: 0,
+    raidSetupOpen: false,
+    activeRaid: null,
     guests: {},
     unpaidStreak: 0,
     fallen: [],
     toast: null,
+    petitions: generateTurnPetitions({
+      turn: 1,
+      roster: INITIAL_ROSTER,
+      scoutCandidates: INITIAL_SCOUTS,
+      gold: STAGE_1.startGold,
+      maxRosterCap: computeGuildRoomBuffs(guildRooms).maxRosterCap,
+    }),
+    careUsedMercIds: [],
+    freeAdviseTurn: 0,
+    showMainMenu: true,
+    consumableBag: [],
   };
 }
 
@@ -805,7 +1037,8 @@ export const useGameStore = create<GameState>()(
     (set, get) => ({
   ...createInitialState(),
 
-  newGame: () => set(createInitialState()),
+  newGame: () => set({ ...createInitialState(), showMainMenu: false, consumableBag: [] }),
+  setShowMainMenu: (showMainMenu) => set({ showMainMenu }),
   setActiveTab: (activeTab) => set({ activeTab }),
   setModal: (modal) => set({ modal }),
   selectContract: (selectedContractId) =>
@@ -826,7 +1059,7 @@ export const useGameStore = create<GameState>()(
       gold: state.gold - meta.buildCost,
       guildRooms: state.guildRooms.map((r) =>
         r.id === roomId
-          ? { ...r, type, level: 1, capacity: ROOM_CAPACITY_BY_LEVEL[1] }
+          ? { ...r, type, level: 1, capacity: getRoomCapacity(type, 1) }
           : r
       ),
       lastRoomFx: { roomId, kind: 'build', ts: Date.now() },
@@ -856,7 +1089,7 @@ export const useGameStore = create<GameState>()(
       gold: state.gold - cost,
       guildRooms: state.guildRooms.map((r) =>
         r.id === roomId
-          ? { ...r, level: nextLevel, capacity: ROOM_CAPACITY_BY_LEVEL[nextLevel] }
+          ? { ...r, level: nextLevel, capacity: getRoomCapacity(r.type, nextLevel) }
           : r
       ),
       lastRoomFx: { roomId, kind: 'upgrade', ts: Date.now() },
@@ -869,7 +1102,7 @@ export const useGameStore = create<GameState>()(
         {
           id: `feed_upg_${Date.now()}`,
           turn: state.turn,
-          text: `✨ [${meta.name}] Lv.${nextLevel} 증축 완료 (수용 ${ROOM_CAPACITY_BY_LEVEL[nextLevel]}명)`,
+          text: `✨ [${meta.name}] Lv.${nextLevel} 증축 완료 (수용 ${getRoomCapacity(room.type, nextLevel)}명)`,
           tone: 'info' as const,
         },
         ...state.eventFeed,
@@ -885,17 +1118,28 @@ export const useGameStore = create<GameState>()(
     set((state) => {
       const merc = state.roster.find((m) => m.id === mercId);
       if (!merc || merc.expeditionId) return state;
+      if (merc.unavailableReason) {
+        const { label } = MERC_UNAVAILABLE_LABELS[merc.unavailableReason];
+        return { toast: warnToast(`${merc.name}은(는) ${label}이라 이번 턴에는 편성할 수 없습니다.`) };
+      }
       const exists = state.partyIds.includes(mercId);
       if (exists) {
         return { partyIds: state.partyIds.filter((id) => id !== mercId) };
       }
       const contract = state.contracts.find((c) => c.id === state.selectedContractId) ?? state.contracts[0];
-      if (state.partyIds.length >= contract.slots) return state;
+      if (!contract || state.partyIds.length >= contract.slots) return state;
       return { partyIds: [...state.partyIds, mercId] };
     }),
 
   equipWeapon: (mercId, weaponId) =>
-    set((state) => handOverWeapon(state.roster, state.armory, mercId, weaponId) ?? state),
+    set((state) => {
+      // 받는 쪽이든 지금 들고 있는 쪽이든 외주 중이면 무기를 옮길 수 없다
+      const away = state.roster.find(
+        (m) => m.unavailableReason === 'errand' && (m.id === mercId || m.weaponId === weaponId)
+      );
+      if (away) return { toast: warnToast(errandBlockMessage(away.name)) };
+      return handOverWeapon(state.roster, state.armory, mercId, weaponId) ?? state;
+    }),
 
   assignMercenaryFacility: (mercId, target) => {
     const state = get();
@@ -905,6 +1149,15 @@ export const useGameStore = create<GameState>()(
     if (merc.expeditionId) {
       const msg = `${merc.name}은(는) 현재 원정 중이라 재배치할 수 없습니다.`;
       set({ toast: { id: Date.now(), text: msg, tone: 'warn' } });
+      return { ok: false, message: msg };
+    }
+
+    if (merc.unavailableReason) {
+      const msg =
+        merc.unavailableReason === 'errand'
+          ? errandBlockMessage(merc.name)
+          : `${merc.name}은(는) ${MERC_UNAVAILABLE_LABELS[merc.unavailableReason].label} 상태라 이번 턴에는 재배치할 수 없습니다.`;
+      set({ toast: warnToast(msg) });
       return { ok: false, message: msg };
     }
 
@@ -966,7 +1219,7 @@ export const useGameStore = create<GameState>()(
 
     // 정원 체크 (IDLE 제외)
     if (nextFacility !== 'idle') {
-      const cap = FACILITY_CAPACITIES[nextFacility];
+      const cap = getFacilityCapacities(state.guildRooms)[nextFacility];
       const currentCount = state.roster.filter(
         (m) => !m.expeditionId && m.staffRole === null && m.facility === nextFacility && m.id !== mercId
       ).length;
@@ -1009,79 +1262,330 @@ export const useGameStore = create<GameState>()(
     set((state) => {
       const merc = state.roster.find((m) => m.id === mercId);
       if (!merc || merc.expeditionId) return state;
-      const buffs = computeStaffBuffs(state.staffSlots, state.roster);
-      const fatigueDrop = 12 + Math.round(buffs.chemiGainBonusPct * 0.15);
+      if (merc.unavailableReason === 'errand') return { toast: warnToast(errandBlockMessage(merc.name)) };
+      if (state.freeAdviseTurn === state.turn) {
+        return { toast: warnToast('무료 면담은 한 턴에 한 번뿐입니다.') };
+      }
 
       return {
+        freeAdviseTurn: state.turn,
         roster: state.roster.map((m) =>
           m.id === mercId
-            ? {
-                ...m,
-                fatigue: Math.max(0, m.fatigue - fatigueDrop),
-                exp: Math.min(99, m.exp + 8),
-                chronicle: [
-                  {
-                    id: `ch_adv_${Date.now()}_${m.id}`,
-                    turn: state.turn,
-                    category: 'facility' as const,
-                    summary: `길드장과 개별 면담을 진행해 피로(-${fatigueDrop})를 풀고 사기를 다졌습니다.`,
-                  },
-                  ...m.chronicle,
-                ].slice(0, 20),
-              }
+            ? addChronicle(
+                gainExp({ ...m, fatigue: relieve(m.fatigue, 8) }, 4),
+                state.turn,
+                'facility',
+                '길드장과 개별 면담을 진행해 피로(-8)를 풀고 사기를 다졌습니다.'
+              )
             : m
         ),
-        toast: {
-          id: Date.now(),
-          text: `💬 ${merc.name}과(와) 면담 완료 (피로 -${fatigueDrop}, EXP +8)`,
-          tone: 'success',
-        },
+        toast: { id: Date.now(), text: `💬 ${merc.name}과(와) 면담 완료 (피로 -8, EXP +4)`, tone: 'success' },
       };
     }),
 
-  dispatchExpedition: (forecastWinRate) =>
+  dismissMercenary: (mercId) => {
+    const state = get();
+    const fail = (message: string) => {
+      set({ toast: warnToast(message) });
+      return { ok: false, message };
+    };
+    const merc = state.roster.find((m) => m.id === mercId);
+    if (!merc) return fail('용병을 찾을 수 없습니다.');
+    if (merc.expeditionId) return fail(`${merc.name}은(는) 원정 중이라 계약을 해지할 수 없습니다.`);
+    if (merc.unavailableReason === 'errand') return fail(errandBlockMessage(merc.name));
+    if (state.roster.length <= 1) return fail('마지막 남은 용병은 해고할 수 없습니다.');
+    const severance = severanceOf(merc);
+    if (state.gold < severance) return fail(`퇴직금 ${severance}G가 모자랍니다.`);
+
+    const bonded = new Set(
+      state.relationships
+        .filter((r) => (r.type === 'lover' || r.type === 'best_friend') && (r.sourceId === mercId || r.targetId === mercId))
+        .map((r) => (r.sourceId === mercId ? r.targetId : r.sourceId))
+    );
+    const roster = state.roster.map((m) =>
+      bonded.has(m.id)
+        ? addChronicle(
+            { ...m, fatigue: Math.min(100, m.fatigue + 12) },
+            state.turn,
+            'relation',
+            `가까웠던 ${merc.name}이(가) 길드를 떠나 마음이 무겁습니다. (피로 +12)`
+          )
+        : m
+    );
+    const message = `${merc.name}과(와)의 계약을 해지했습니다. (퇴직금 -${severance}G)`;
+
+    set({
+      ...removeFromGuild({ ...state, roster }, [mercId]),
+      gold: state.gold - severance,
+      armory: [...state.armory, merc.weaponId],
+      fallen: [
+        { merc, fate: 'dismissed', turn: state.turn, cause: `길드장 결재로 계약 해지 (퇴직금 ${severance}G)` },
+        ...state.fallen,
+      ],
+      // 떠난 용병 앞으로 올라온 서류는 효력을 잃는다
+      petitions: state.petitions.map((p) =>
+        p.status === 'pending' && p.mercId === mercId && p.kind !== 'guild_banquet'
+          ? { ...p, status: 'rejected' as const }
+          : p
+      ),
+      eventFeed: pushFeed(state.eventFeed, state.turn, `📄 ${message}`),
+      toast: { id: Date.now(), text: message, tone: 'info' },
+    });
+    return { ok: true, message };
+  },
+
+  applyGuildCare: (mercId, actionId) => {
+    const state = get();
+    const fail = (message: string) => {
+      set({ toast: warnToast(message) });
+      return { ok: false, message };
+    };
+    const merc = state.roster.find((m) => m.id === mercId);
+    const action = GUILD_CARE_ACTIONS[actionId];
+    if (!merc) return fail('용병을 찾을 수 없습니다.');
+    if (merc.expeditionId) return fail(`${merc.name}은(는) 원정 중입니다.`);
+    if (merc.unavailableReason === 'errand') return fail(errandBlockMessage(merc.name));
+    if (action.locksSortie && merc.unavailableReason) {
+      return fail(`${merc.name}은(는) 이미 ${MERC_UNAVAILABLE_LABELS[merc.unavailableReason].label}입니다.`);
+    }
+    if (state.careUsedMercIds.includes(mercId)) return fail(`${merc.name}은(는) 이번 턴에 이미 결재를 받았습니다.`);
+    const cost = Math.round(action.cost * computeWorldEventModifiers(state.upcomingEvents).careCostMult);
+    if (state.gold < cost) return fail(`결재 비용 ${cost}G가 모자랍니다.`);
+
+    const room = computeGuildRoomBuffs(state.guildRooms);
+    const clinicPct = room.clinicRoomBonusPct + room.sanatoriumHealBonusPct;
+    const boost = (value: number, pct: number) => Math.round(value * (1 + pct / 100));
+    const injuryHeal = boost(action.injuryHeal, clinicPct);
+    const fatigueHeal =
+      actionId === 'banquet_rest'
+        ? action.fatigueHeal + room.loungeFatigueBonus
+        : boost(action.fatigueHeal, clinicPct);
+    const expGain = boost(action.expGain, room.trainingRoomBonusPct);
+
+    const cared = gainExp(
+      {
+        ...merc,
+        injury: relieve(merc.injury, injuryHeal),
+        fatigue: Math.min(100, relieve(merc.fatigue, fatigueHeal) + action.fatigueCost),
+      },
+      expGain
+    );
+    const effects = [
+      cared.injury !== merc.injury ? `부상 ${merc.injury}→${cared.injury}` : '',
+      cared.fatigue !== merc.fatigue ? `피로 ${merc.fatigue}→${cared.fatigue}` : '',
+      expGain > 0 ? `EXP +${expGain}` : '',
+      cared.level > merc.level ? `Lv.${cared.level} 승급` : '',
+    ]
+      .filter(Boolean)
+      .join(', ');
+    const message = `${merc.name} [${action.name}] (-${cost}G)${effects ? ` · ${effects}` : ''}`;
+    const locked: Mercenary = action.locksSortie
+      ? {
+          ...cared,
+          unavailableReason: action.unavailableReason,
+          facility: action.targetFacility ?? cared.facility,
+          facilityPinned: true,
+          staffRole: null,
+        }
+      : cared;
+    const recorded = addChronicle(locked, state.turn, 'facility', message);
+
+    set({
+      gold: state.gold - cost,
+      roster: state.roster.map((m) => (m.id === mercId ? recorded : m)),
+      ...(action.locksSortie
+        ? {
+            staffSlots: releaseStaff(state.staffSlots, mercId),
+            partyIds: state.partyIds.filter((id) => id !== mercId),
+          }
+        : {}),
+      careUsedMercIds: [...state.careUsedMercIds, mercId],
+      eventFeed: pushFeed(state.eventFeed, state.turn, `🖋️ ${message}`),
+      toast: { id: Date.now(), text: message, tone: 'success' },
+    });
+    return { ok: true, message };
+  },
+
+  resolvePetition: (petitionId, decision) => {
+    const state = get();
+    const fail = (message: string) => {
+      set({ toast: warnToast(message) });
+      return { ok: false, message };
+    };
+    const petition = state.petitions.find((p) => p.id === petitionId);
+    if (!petition || petition.status !== 'pending') return fail('이미 처리했거나 없는 서류입니다.');
+
+    const approve = decision === 'approve';
+    const E = PETITION_EFFECTS;
+    const needsMerc =
+      petition.kind !== 'guild_banquet' && petition.kind !== 'scout_referral' && petition.kind !== 'intel_tip';
+    const target = needsMerc ? state.roster.find((m) => m.id === petition.mercId) : undefined;
+    // 전투 대기 중(arrived)인 용병의 상태를 바꾸면 정해 둔 전투 결과가 달라진다 (이미 복귀한 returning은 결재 허용)
+    const inActiveBattle =
+      target &&
+      (state.expeditions.some((e) => e.phase === 'arrived' && e.partyIds.includes(target.id)) ||
+        pendingRaidMercIds(state.activeRaid).includes(target.id));
+    if (inActiveBattle) return fail(`${target.name}은(는) 전투 중이라 지금 처리할 수 없습니다.`);
+    if (needsMerc && !target && approve) return fail('서류를 올린 용병이 길드에 없습니다.');
+    if (target?.unavailableReason === 'errand') {
+      return fail(`${target.name}은(는) 이미 외주 호위 중이라 처리할 수 없습니다.`);
+    }
+    // 이번 턴 출격 불가가 되는 서류는, 이미 다른 사유로 빠진 용병에게 겹쳐 승인하지 않는다
+    const lockReason: MercUnavailableReason | null = !approve
+      ? null
+      : petition.kind === 'leave_request'
+      ? 'leave'
+      : petition.kind === 'medical_claim'
+      ? 'medical'
+      : petition.kind === 'patron_errand'
+      ? 'errand'
+      : null;
+    if (lockReason && target?.unavailableReason) {
+      return fail(`${target.name}은(는) 이미 ${MERC_UNAVAILABLE_LABELS[target.unavailableReason].label}입니다.`);
+    }
+    const cost =
+      petition.goldCost > 0
+        ? Math.round(petition.goldCost * computeWorldEventModifiers(state.upcomingEvents).careCostMult)
+        : petition.goldCost;
+    if (approve && state.gold < cost) return fail(`결재 비용 ${cost}G가 모자랍니다.`);
+
+    const buysIntel = approve && petition.kind === 'intel_tip';
+    if (buysIntel && state.bossClues >= CLUE_MILESTONES.stageBoss) {
+      return fail('이미 산적왕의 본거지를 찾았습니다.');
+    }
+    const bossClues = buysIntel ? clampClues(state.bossClues + E.intel_tip.clueGain) : state.bossClues;
+    const milestone = clueMilestoneText(state.bossClues, bossClues);
+
+    let roster = state.roster;
+    let scoutCandidates = state.scoutCandidates;
+    const edit = (change: (m: Mercenary) => Mercenary) => {
+      roster = roster.map((m) => (m.id === target?.id ? change(m) : m));
+    };
+
+    if (petition.kind === 'medical_claim') {
+      edit((m) =>
+        approve
+          ? {
+              ...m,
+              injury: relieve(m.injury, E.medical_claim.injuryHeal),
+              fatigue: relieve(m.fatigue, E.medical_claim.fatigueHeal),
+            }
+          : { ...m, fatigue: Math.min(100, m.fatigue + E.medical_claim.rejectFatigue) }
+      );
+    } else if (petition.kind === 'leave_request') {
+      edit((m) => ({
+        ...m,
+        fatigue: approve
+          ? relieve(m.fatigue, E.leave_request.fatigueHeal)
+          : Math.min(100, m.fatigue + E.leave_request.rejectFatigue),
+      }));
+    } else if (approve && petition.kind === 'gear_budget') {
+      edit((m) => gainExp({ ...m, fatigue: relieve(m.fatigue, E.gear_budget.fatigueHeal) }, E.gear_budget.expGain));
+    } else if (approve && petition.kind === 'patron_errand') {
+      edit((m) => ({ ...m, fatigue: Math.min(100, m.fatigue + E.patron_errand.fatigueCost) }));
+    } else if (approve && petition.kind === 'guild_banquet') {
+      roster = roster.map((m) =>
+        m.expeditionId || m.unavailableReason === 'errand'
+          ? m
+          : { ...m, fatigue: relieve(m.fatigue, E.guild_banquet.fatigueHeal) }
+      );
+    } else if (approve && petition.kind === 'scout_referral') {
+      const scout = scoutCandidates.find((c) => c.id === petition.scoutId);
+      if (!scout) return fail('추천받은 후보가 이미 떠났습니다.');
+      if (roster.length >= computeGuildRoomBuffs(state.guildRooms).maxRosterCap) {
+        return fail('길드 정원이 가득 찼습니다. 합숙소를 늘려 주세요.');
+      }
+      roster = [
+        ...roster,
+        addChronicle(scout, state.turn, 'facility', `특채 추천서로 용병단에 합류 (${cost}G).`),
+      ];
+      scoutCandidates = scoutCandidates.filter((c) => c.id !== scout.id);
+    }
+
+    let { staffSlots, partyIds } = state;
+    if (lockReason && target) {
+      edit((m) => ({
+        ...m,
+        unavailableReason: lockReason,
+        facility: lockReason === 'leave' ? 'lounge' : lockReason === 'medical' ? 'clinic' : 'idle',
+        facilityPinned: lockReason === 'errand' ? m.facilityPinned : true,
+        staffRole: null,
+      }));
+      staffSlots = releaseStaff(staffSlots, target.id);
+      partyIds = partyIds.filter((id) => id !== target.id);
+    }
+
+    const message = `[${petition.title}] ${approve ? petition.approveLabel : petition.rejectLabel} · ${
+      approve ? petition.approveEffect : petition.rejectEffect
+    }${approve && cost !== petition.goldCost ? ` (대륙 정세 반영 -${cost}G)` : ''}`;
+    set({
+      roster,
+      staffSlots,
+      partyIds,
+      scoutCandidates,
+      gold: approve ? state.gold - cost + (petition.goldGain ?? 0) : state.gold,
+      petitions: state.petitions.map((p) =>
+        p.id === petitionId ? { ...p, status: approve ? ('approved' as const) : ('rejected' as const) } : p
+      ),
+      bossClues,
+      ...(milestone
+        ? {
+            contracts: withMidBoss(state.turn, state.contracts, state.expeditions, state.midBossDone, bossClues),
+          }
+        : {}),
+      eventFeed: milestone
+        ? pushFeed(pushFeed(state.eventFeed, state.turn, `🖋️ ${message}`), state.turn, milestone)
+        : pushFeed(state.eventFeed, state.turn, `🖋️ ${message}`),
+      toast: { id: Date.now(), text: milestone ?? message, tone: approve ? 'success' : 'info' },
+    });
+    return { ok: true, message };
+  },
+
+  dispatchExpedition: (forecastWinRate, allowForcedMarch) =>
     set((state) => {
-      const contract = state.contracts.find((c) => c.id === state.selectedContractId);
+      if (state.activeRaid) return { toast: warnToast('총력 출격 중에는 다른 의뢰에 나갈 수 없습니다.') };
+      // 선택한 의뢰가 게시판에 없으면 편성 화면이 보여 주는 첫 의뢰로 나간다
+      const contract = state.contracts.find((c) => c.id === state.selectedContractId) ?? state.contracts[0];
       if (!contract) return state;
 
       const availablePartyIds = state.partyIds.filter((id) => {
         const m = state.roster.find((r) => r.id === id);
-        return m && !m.expeditionId;
+        return m && !m.expeditionId && !m.unavailableReason;
       }).slice(0, contract.slots);
       if (availablePartyIds.length === 0) return state;
 
-      const buffs = computeStaffBuffs(state.staffSlots, state.roster);
+      // 스태프 근무 중이던 용병이 출격에 포함되면 직책이 풀린다. 인장도 풀린 뒤의 버프로 계산한다
+      const updatedStaffSlots = effectiveStaffSlotsForParty(state.staffSlots, availablePartyIds);
+      const buffs = computeStaffBuffs(updatedStaffSlots, state.roster, state.guildRooms);
       const partyMembers = availablePartyIds
         .map((id) => state.roster.find((r) => r.id === id))
         .filter((m): m is Mercenary => Boolean(m));
+      const forced = hasForcedMarchMembers(partyMembers);
+      if (forced.length > 0 && !allowForcedMarch) {
+        return {
+          toast: warnToast(
+            `${forced.map((m) => m.name).join(', ')}은(는) 피로가 한계입니다. 강행 출격을 승인해야 나갈 수 있습니다.`
+          ),
+        };
+      }
       const sealRes = evaluateReadinessSeal(partyMembers, contract, state.relationships, buffs);
 
       const expId = `exp_${Date.now()}_${Math.floor(Math.random() * 1000)}`;
       const newExp: Expedition = {
         id: expId,
-        contract,
+        contract: withEventPower(contract, state.upcomingEvents),
         partyIds: availablePartyIds,
+        forcedMarchIds: forced.map((m) => m.id),
         phase: 'arrived',
         turnsRemaining: 0,
         totalPhaseTurns: 1,
         dispatchedTurn: state.turn,
         battleSeed: Math.floor(Math.random() * 2 ** 32),
         sealKind: forecastWinRate === undefined ? sealRes.seal : sealFromWinRate(forecastWinRate),
+        forecastWinRateShown: forecastWinRate ?? null,
       };
 
       const nextContracts = state.contracts.filter((c) => c.id !== contract.id);
-      const replenished =
-        nextContracts.length > 0
-          ? nextContracts
-          : refreshContracts(state.turn, [], [...state.expeditions, newExp], state.midBossDone, state.guests);
-
-      // 스태프 근무 중이던 용병이 출격에 포함되었다면 스태프 슬롯 해제
-      const updatedStaffSlots = state.staffSlots.map((s) =>
-        s.assignedMercId && availablePartyIds.includes(s.assignedMercId)
-          ? { ...s, assignedMercId: null }
-          : s
-      );
-
       return {
         expeditions: [...state.expeditions, newExp],
         staffSlots: updatedStaffSlots,
@@ -1106,8 +1610,9 @@ export const useGameStore = create<GameState>()(
         ),
         partyIds: [],
         stageStats: { ...state.stageStats, sorties: state.stageStats.sorties + 1 },
-        contracts: replenished,
-        selectedContractId: replenished[0].id,
+        // 게시판은 턴이 넘어가야 다시 채워진다
+        contracts: nextContracts,
+        selectedContractId: nextContracts[0]?.id ?? '',
         eventFeed: [
           {
             id: `feed_${Date.now()}`,
@@ -1123,12 +1628,15 @@ export const useGameStore = create<GameState>()(
   endTurn: () =>
     set((state) => {
       if (state.stageStatus !== 'playing') return state;
+      if (state.activeRaid) return state;
+      if (state.pendingRewards.length > 0) return state;
       if (state.expeditions.some((e) => e.phase === 'arrived')) return state;
       const nextTurn = state.turn + 1;
       const newFeed: FeedEntry[] = [];
       let goldDelta = 0;
 
-      const buffs = computeStaffBuffs(state.staffSlots, state.roster);
+      const buffs = computeStaffBuffs(state.staffSlots, state.roster, state.guildRooms);
+      const roomBuffs = computeGuildRoomBuffs(state.guildRooms);
 
       // 1) 이번 턴에 출격했던 용병은 다음 턴부터 다시 쓸 수 있다
       const returnedMercIds = new Set(state.expeditions.flatMap((e) => e.partyIds));
@@ -1136,7 +1644,8 @@ export const useGameStore = create<GameState>()(
       // 2) 대기/시설/스태프 용병 처리
       const loungeMercs: Mercenary[] = [];
       const updatedRoster = state.roster.map((m) => {
-        if (returnedMercIds.has(m.id)) {
+        // 출격했거나 외주를 다녀온 용병은 라운지로 돌아온다
+        if (returnedMercIds.has(m.id) || m.unavailableReason === 'errand') {
           return { ...m, expeditionId: null, facility: 'lounge' as FacilitySlot };
         }
         if (m.expeditionId) return m;
@@ -1263,7 +1772,7 @@ export const useGameStore = create<GameState>()(
           level: m.level + lvUp,
           exp: nextExp % 100,
           stats: lvUp ? growStatsOnLevelUp(m.stats) : m.stats,
-          fatigue: Math.max(0, m.fatigue + fDelta),
+          fatigue: relieve(m.fatigue, roomBuffs.loungeFatigueBonus - fDelta),
           injury: Math.max(0, m.injury - 7),
           chronicle: logAuto
             ? [
@@ -1347,25 +1856,55 @@ export const useGameStore = create<GameState>()(
         return { ...ev, turnsLeft: nextLeft };
       });
 
+      // 첩보실과 스카우트가 턴마다 단서를 모은다
+      const scoutId = state.staffSlots.find((slot) => slot.roleId === 'scout')?.assignedMercId;
+      const passiveClues =
+        roomBuffs.intelDecodeBonus * INTEL_ROOM_CLUE_PER_LEVEL +
+        (state.roster.some((m) => m.id === scoutId) ? SCOUT_STAFF_CLUE_BONUS : 0);
+      let nextBossClues = clampClues(state.bossClues + passiveClues);
+      if (nextBossClues > state.bossClues) {
+        newFeed.push({
+          id: `feed_clue_${nextTurn}`,
+          turn: nextTurn,
+          text: `🔎 첩보망이 단서를 모았습니다. 산적왕 추적도 +${nextBossClues - state.bossClues}% (${nextBossClues}%)`,
+          tone: 'info',
+        });
+      }
+
+      // 기한 안에 막지 못한 침공은 길드에 피해를 남긴다
+      const expiredInvasions = state.contracts.filter(
+        (c) => c.kind === 'invasion' && c.expiresTurn !== undefined && c.expiresTurn < nextTurn
+      );
+      for (const c of expiredInvasions) {
+        nextBossClues = Math.max(0, nextBossClues - (c.invasionPenalty?.clueLoss ?? 0));
+      }
+
       const nextContracts = refreshContracts(
         nextTurn,
         state.contracts,
         [],
         state.midBossDone,
-        state.guests
+        state.guests,
+        nextBossClues
       );
-      if (nextContracts.some((c) => c.kind === 'stageboss') && !state.contracts.some((c) => c.kind === 'stageboss')) {
-        newFeed.unshift({
-          id: `feed_boss_${nextTurn}`,
-          turn: nextTurn,
-          text: `👑 [${STAGE_1.boss.name}]의 요새가 발견되었습니다! ${STAGE_1.endTurn}턴 안에 쓰러뜨려야 합니다.`,
-          tone: 'arrival',
-        });
-      } else if (nextContracts.some((c) => c.kind === 'midboss') && !state.contracts.some((c) => c.kind === 'midboss')) {
+      if (nextContracts.some((c) => c.kind === 'midboss') && !state.contracts.some((c) => c.kind === 'midboss')) {
         newFeed.unshift({
           id: `feed_mid_boss_${nextTurn}`,
           turn: nextTurn,
           text: '⚔️ 고블린 족장 스크릭이 나타났습니다. 위험하지만 보상이 큽니다.',
+          tone: 'arrival',
+        });
+      }
+      const milestone = clueMilestoneText(state.bossClues, nextBossClues);
+      if (milestone) {
+        newFeed.unshift({ id: `feed_mile_${nextTurn}`, turn: nextTurn, text: milestone, tone: 'arrival' });
+      }
+      // 추적도를 못 채웠어도 정해진 턴이 되면 요새가 드러난다
+      if (nextTurn === STAGE_1.boss.from && nextBossClues < CLUE_MILESTONES.stageBoss) {
+        newFeed.unshift({
+          id: `feed_boss_${nextTurn}`,
+          turn: nextTurn,
+          text: `👑 [${STAGE_1.boss.name}]의 요새가 발견되었습니다! ${STAGE_1.endTurn}턴 안에 쓰러뜨려야 합니다.`,
           tone: 'arrival',
         });
       }
@@ -1385,7 +1924,17 @@ export const useGameStore = create<GameState>()(
       let unpaidStreak = state.unpaidStreak;
       let stageStats = state.stageStats;
       let failReason: StageFailReason | null = null;
-      let toast = state.toast;
+      let toast: ToastNotice | null = milestone ? { id: Date.now(), text: milestone, tone: 'success' } : state.toast;
+
+      let renown = state.renown;
+      let lootBag = state.lootBag;
+      for (const c of expiredInvasions) {
+        const p = c.invasionPenalty;
+        if (!p) continue;
+        gold = Math.max(0, gold - (p.goldLoss ?? 0));
+        renown = Math.max(0, renown - (p.renownLoss ?? 0));
+        lootBag = lootBag.slice(p.loseLootCount ?? 0);
+      }
 
       // 급여일: 방금 끝낸 턴이 7의 배수면 급여가 나간다
       if (state.turn % STAGE_1.payInterval === 0) {
@@ -1430,11 +1979,111 @@ export const useGameStore = create<GameState>()(
         scoutCount: state.scoutCandidates.length,
       });
 
+      // 미처리 치료비·휴가 결재 서류는 턴 종료 시 자동 반려 처리(방치 우회 방지)
+      const ignoredFatigue = new Map<string, number>();
+      for (const p of state.petitions) {
+        if (p.status !== 'pending' || !p.mercId) continue;
+        // 이미 다른 결재로 쉬고 있는 용병은 방치한 것으로 치지 않는다
+        if (state.roster.some((m) => m.id === p.mercId && m.unavailableReason)) continue;
+        if (p.kind === 'medical_claim') {
+          const pen = PETITION_EFFECTS.medical_claim.rejectFatigue;
+          ignoredFatigue.set(p.mercId, (ignoredFatigue.get(p.mercId) ?? 0) + pen);
+          newFeed.unshift({
+            id: `feed_ign_${nextTurn}_${p.id}`,
+            turn: nextTurn,
+            text: `📄 미결재 [${p.title}] 자동 반려 (${p.requesterName} 피로 +${pen})`,
+            tone: 'info',
+          });
+        } else if (p.kind === 'leave_request') {
+          const pen = PETITION_EFFECTS.leave_request.rejectFatigue;
+          ignoredFatigue.set(p.mercId, (ignoredFatigue.get(p.mercId) ?? 0) + pen);
+          newFeed.unshift({
+            id: `feed_ign_${nextTurn}_${p.id}`,
+            turn: nextTurn,
+            text: `📄 미결재 [${p.title}] 자동 반려 (${p.requesterName} 피로 +${pen})`,
+            tone: 'info',
+          });
+        }
+      }
+
+      let nextTurnRoster = guild.roster.map((m) => {
+        const extraFatigue = ignoredFatigue.get(m.id) ?? 0;
+        if (!m.facilityPinned && extraFatigue === 0 && !m.unavailableReason) return m;
+        return {
+          ...m,
+          unavailableReason: null,
+          facilityPinned: false,
+          fatigue: Math.min(100, m.fatigue + extraFatigue),
+        };
+      });
+
+      // 이번 턴에 원정이나 외주를 나갔던 용병은 길드에 없었으므로 피해를 입지 않는다
+      const awayIds = new Set([
+        ...returnedMercIds,
+        ...state.roster.filter((m) => m.unavailableReason === 'errand').map((m) => m.id),
+      ]);
+      const atHome = (m: Mercenary) => !m.expeditionId && !awayIds.has(m.id);
+      const injuryRng = createRng(nextTurn ^ 0x4a7b2c);
+      for (const c of expiredInvasions) {
+        const p = c.invasionPenalty;
+        if (!p) continue;
+        const { fatigueAll = 0, injuryRandom = 0 } = p;
+        if (fatigueAll > 0) {
+          nextTurnRoster = nextTurnRoster.map((m) =>
+            atHome(m) ? { ...m, fatigue: Math.min(100, m.fatigue + fatigueAll) } : m
+          );
+        }
+        if (injuryRandom > 0) {
+          const candidates = nextTurnRoster.filter(atHome).map((m) => m.id);
+          const hurt = new Set<string>();
+          while (hurt.size < 2 && candidates.length > 0) {
+            hurt.add(candidates.splice(Math.floor(injuryRng() * candidates.length), 1)[0]);
+          }
+          nextTurnRoster = nextTurnRoster.map((m) =>
+            hurt.has(m.id)
+              ? addChronicle(
+                  { ...m, injury: Math.min(100, m.injury + injuryRandom) },
+                  nextTurn,
+                  'battle',
+                  `[${c.title}]을(를) 막지 못해 다쳤습니다. (부상 +${injuryRandom})`
+                )
+              : m
+          );
+        }
+      }
+
+      const newInvasion = nextContracts.find(
+        (c) => c.kind === 'invasion' && !state.contracts.some((old) => old.id === c.id)
+      );
+      if (newInvasion) {
+        newFeed.unshift({
+          id: `feed_invasion_${nextTurn}`,
+          turn: nextTurn,
+          text: `🚨 적 침공 경보! [${newInvasion.title}] — ${newInvasion.expiresTurn}턴까지 저지하지 않으면 피해 발생!`,
+          tone: 'arrival',
+        });
+      }
+      for (const c of expiredInvasions) {
+        if (!c.invasionPenalty) continue;
+        const text = `🚨 침공 방치 피해! [${c.title}] — ${c.invasionPenalty.summary}`;
+        newFeed.unshift({ id: `feed_invpen_${nextTurn}_${c.id}`, turn: nextTurn, text, tone: 'defeat' });
+        // 이번 턴의 급여 체불 경고는 가리지 않고 이어 붙인다
+        toast = warnToast(toast?.tone === 'warn' && toast !== state.toast ? `${toast.text} / ${text}` : text);
+      }
+
       return {
         ...guild,
+        renown,
+        lootBag,
         armory,
+        shopOffers: generateShopOffers(
+          nextTurn,
+          blackmarketLevelOf(state.guildRooms),
+          ownedWeaponIds(armory, nextTurnRoster),
+          computeWorldEventModifiers(nextUpcomingEvents)
+        ),
         // 직접 옮긴 자리는 그 턴까지만 지키고, 다음 턴부터 다시 스스로 방을 고른다
-        roster: guild.roster.map((m) => (m.facilityPinned ? { ...m, facilityPinned: false } : m)),
+        roster: nextTurnRoster,
         turn: failReason === 'timeout' ? state.turn : nextTurn,
         gold,
         fallen,
@@ -1442,6 +2091,17 @@ export const useGameStore = create<GameState>()(
         unpaidStreak,
         stageStats,
         toast,
+        careUsedMercIds: [],
+        petitions: generateTurnPetitions({
+          turn: nextTurn,
+          roster: nextTurnRoster,
+          scoutCandidates: state.scoutCandidates,
+          gold,
+          maxRosterCap: roomBuffs.maxRosterCap,
+          bossClues: nextBossClues,
+        }),
+        bossClues: nextBossClues,
+        raidSetupOpen: false,
         ...(failReason ? { stageStatus: 'failed' as const, stageFailReason: failReason } : {}),
         expeditions: [],
         contracts: nextContracts,
@@ -1459,16 +2119,19 @@ export const useGameStore = create<GameState>()(
       const exp = state.expeditions.find((e) => e.id === expeditionId);
       if (!exp || exp.phase !== 'arrived') return state;
 
-      const buffs = computeStaffBuffs(state.staffSlots, state.roster);
+      const buffs = computeStaffBuffs(state.staffSlots, state.roster, state.guildRooms);
       const greedyCount = exp.partyIds.filter((id) =>
         state.roster.find((m) => m.id === id)?.personality.quirks.includes('greedy')
       ).length;
 
+      const mods = computeWorldEventModifiers(state.upcomingEvents);
       const baseGold = result.victory ? exp.contract.rewardGold : 0;
-      const contractGold = Math.round(baseGold * (1 + greedyCount * 0.12));
+      const contractGold = Math.round(baseGold * (1 + greedyCount * 0.12) * mods.goldRewardMult);
       // 살려 낸 병사와 쓰러뜨린 이름난 적만큼 더 받는다
-      const soldierGold = result.victory ? survivorGold(exp.contract, result.soldiersAlive, result.soldiersTotal) : 0;
-      const bountyGold = result.victory ? result.bountyGold : 0;
+      const soldierGold = result.victory
+        ? Math.round(survivorGold(exp.contract, result.soldiersAlive, result.soldiersTotal) * mods.goldRewardMult)
+        : 0;
+      const bountyGold = result.victory ? Math.round(result.bountyGold * mods.goldRewardMult) : 0;
       const rewardGold = contractGold + soldierGold + bountyGold;
 
       // 함께 살아남은 다른 용병이 길드에 관심을 보이기도 한다. 전투 시드로 정해 다시 뽑을 수 없다
@@ -1479,8 +2142,11 @@ export const useGameStore = create<GameState>()(
         : [];
       const topLevel = Math.max(1, ...state.roster.map((m) => m.level));
       for (const g of joiners) guests[g.id] = { ...guests[g.id], fate: 'joined' };
-      const rewardRenown = result.victory ? exp.contract.rewardRenown : 0;
-      const fatigueAdd = Math.round(exp.contract.fatigueCost * (1 - buffs.sortieFatigueReductionPct / 100));
+      const rewardRenown = result.victory ? Math.round(exp.contract.rewardRenown * mods.renownMult) : 0;
+      const fatigueAdd = Math.round(
+        exp.contract.fatigueCost * (1 - buffs.sortieFatigueReductionPct / 100) * mods.fatigueMult
+      );
+      const droppedLoot = result.victory ? rollBattleLoot(exp.battleSeed, exp.contract) : [];
 
       let updatedRelationships = [...state.relationships];
       for (const rd of result.relationDeltas) {
@@ -1497,13 +2163,16 @@ export const useGameStore = create<GameState>()(
 
       const updatedRoster = state.roster.map((m) => {
         if (!exp.partyIds.includes(m.id)) return m;
+        const tirelessLv = perkLevelOf(m, 'tireless');
+        const tirelessRate = tirelessLv > 0 ? perkScaledValue('tireless', tirelessLv) : 1;
         const gainedKills = result.allyKillMap[m.id] ?? 0;
         const injuryAdd = result.allyInjuryMap[m.id] ?? 0;
         const expGain = result.victory ? STAGE_1.winExp + Math.min(20, gainedKills * 2) : STAGE_1.loseExp;
         const totalExp = m.exp + expGain;
         const levelUp = totalExp >= 100 ? 1 : 0;
 
-        const nextGrudges = [...m.grudges];
+        // 감사 스냅샷과 이전 상태가 바뀌지 않도록 원한 기록을 복사해서 고친다
+        const nextGrudges = m.grudges.map((g) => ({ ...g }));
         const mercGrudgeEvents = result.grudgeEvents.filter((g) => g.mercId === m.id);
         for (const ge of mercGrudgeEvents) {
           const existing = nextGrudges.find((g) => g.factionName === ge.factionName);
@@ -1561,7 +2230,7 @@ export const useGameStore = create<GameState>()(
           initialStatSum: initSum,
           fatigue: Math.min(
             100,
-            m.fatigue + Math.round(fatigueAdd * (hasPerk(m, 'tireless') ? PERK_TUNING.tirelessRate : 1))
+            m.fatigue + Math.round(fatigueAdd * tirelessRate)
           ),
           injury: Math.min(100, m.injury + injuryAdd),
           grudges: nextGrudges,
@@ -1570,11 +2239,18 @@ export const useGameStore = create<GameState>()(
       });
 
       // 쓰러진 용병은 사망, 부상이 한계까지 쌓인 용병은 은퇴
+      // 강행 출격한 생존자는 번아웃으로 은퇴할 수 있다. 전투 시드로 정해 다시 뽑을 수 없다
+      const burnoutRng = createRng(exp.battleSeed ^ 0x9e3779b9);
+      const { burnoutChance } = getFatigueTier(FATIGUE_FORCED_MARCH_THRESHOLD);
+      const forcedBurnoutIds = (exp.forcedMarchIds ?? [])
+        .filter((id) => !result.fallenMercIds.includes(id))
+        .filter(() => burnoutRng() < burnoutChance);
       const casualties = resolveCasualties(
         updatedRoster.filter((m) => exp.partyIds.includes(m.id)),
         result.fallenMercIds,
         exp.contract.title,
-        state.turn
+        state.turn,
+        forcedBurnoutIds
       );
       const goneIds = casualties.map((c) => c.merc.id);
       const guild = removeFromGuild(
@@ -1606,7 +2282,9 @@ export const useGameStore = create<GameState>()(
       );
 
       const gold = state.gold + rewardGold;
-      const cleared = result.victory && exp.contract.kind === 'stageboss';
+      // 총력 출격은 본진을 이겨야 클리어다. 양익 전선의 kind 도 stageboss 다
+      const front = exp.raidFrontId;
+      const cleared = result.victory && (front ? front === 'citadel' : exp.contract.kind === 'stageboss');
       const failReason = cleared
         ? null
         : checkStageFail({
@@ -1616,15 +2294,90 @@ export const useGameStore = create<GameState>()(
             scoutCount: state.scoutCandidates.length,
           });
 
+      const midBossDone = state.midBossDone || (result.victory && exp.contract.kind === 'midboss');
+      const bossClues = clampClues(state.bossClues + (result.victory ? clueGainForContract(exp.contract) : 0));
+      const milestone = clueMilestoneText(state.bossClues, bossClues);
+
+      let activeRaid = state.activeRaid;
+      let midRaid = false;
+      let raidRoster = guild.roster;
+      if (front && activeRaid) {
+        const outcome: RaidFrontOutcome = {
+          frontId: front,
+          title: exp.contract.title,
+          victory: result.victory,
+          partyIds: exp.partyIds,
+          survivorIds: survivors,
+          casualties,
+          enemiesKilled: result.enemiesKilled,
+          enemiesTotal: result.enemiesTotal,
+          mvpName: result.mvpName,
+        };
+        midRaid = activeRaid.currentIndex + 1 < activeRaid.queue.length && !failReason;
+        if (midRaid) {
+          activeRaid = {
+            ...activeRaid,
+            outcomes: [...activeRaid.outcomes, outcome],
+            awaitingNext: true,
+            citadelDebuffPct:
+              activeRaid.citadelDebuffPct + (result.victory && front !== 'citadel' ? RAID_WING_DEBUFF_PCT : 0),
+          };
+        } else {
+          // 길드가 무너져 작전이 끊기면 대기하던 용병을 풀어 준다
+          const { queue, currentIndex, assignments } = activeRaid;
+          const waiting = new Set(queue.slice(currentIndex + 1).flatMap((id) => assignments[id]));
+          raidRoster = guild.roster.map((m) => (waiting.has(m.id) ? { ...m, expeditionId: null } : m));
+          activeRaid = null;
+        }
+      }
+
+      const lastBattleAudit: BattleAuditSnapshot = {
+        expeditionTitle: exp.contract.title,
+        contract: exp.contract,
+        party: exp.partyIds.flatMap((id) => state.roster.find((m) => m.id === id) ?? []),
+        relationships: state.relationships,
+        staffBuffs: buffs,
+        battleSeed: exp.battleSeed,
+        forecastWinRateShown: exp.forecastWinRateShown ?? null,
+        victory: result.victory,
+        endReason: result.endReason,
+        fallenCount: result.fallenMercIds.length,
+      };
+
+      // 침공 미션에서 패배하면 침공군이 물러나지 않고 게시판에 다시 남아 기한 내 재도전하거나 페널티를 받는다
+      const invasionRepulsedFailed =
+        !result.victory &&
+        exp.contract.kind === 'invasion' &&
+        !state.contracts.some((c) => c.id === exp.contract.id);
+      const baseContracts = invasionRepulsedFailed
+        ? [{ ...exp.contract, enemyPowerMult: undefined }, ...state.contracts]
+        : state.contracts;
+      const nextContracts = milestone
+        ? withMidBoss(state.turn, baseContracts, updatedExpeditions, midBossDone, bossClues)
+        : baseContracts;
+
       return {
         ...guild,
+        roster: raidRoster,
+        activeRaid,
+        bossClues,
+        contracts: nextContracts,
+        ...(invasionRepulsedFailed
+          ? {
+              selectedContractId: exp.contract.id,
+              toast: warnToast(`🚨 [${exp.contract.title}] 저지 실패! 기한 내 다시 막지 못하면 피해가 발생합니다.`),
+            }
+          : milestone
+          ? { toast: { id: Date.now(), text: milestone, tone: 'success' as const } }
+          : {}),
+        lastBattleAudit,
         gold,
         guests,
         scoutCandidates: [...joiners.map((g) => toCandidate(g, state.turn, Math.max(1, topLevel - 1))), ...state.scoutCandidates],
         // 떠난 용병의 무기는 무기고에 남아 다음 사람에게 이어진다
         armory: [...state.armory, ...casualties.map((c) => c.merc.weaponId)],
         pendingRewards:
-          result.victory && !cleared && !failReason
+          result.victory && !cleared && !failReason && !front
             ? rollRewards({
                 seed: exp.battleSeed,
                 theme: exp.contract.rewardTheme ?? 'trait',
@@ -1632,12 +2385,24 @@ export const useGameStore = create<GameState>()(
                 roster: guild.roster,
                 armory: [...state.armory, ...casualties.map((c) => c.merc.weaponId)],
                 scouts: state.scoutCandidates,
+                difficulty: exp.contract.difficulty,
+                contractKind: exp.contract.kind,
+                maxRosterCap: computeGuildRoomBuffs(state.guildRooms).maxRosterCap,
               })
             : [],
         renown: state.renown + rewardRenown,
+        lootBag: [...state.lootBag, ...droppedLoot],
         expeditions: updatedExpeditions,
         fallen: [...casualties, ...state.fallen],
-        midBossDone: state.midBossDone || (result.victory && exp.contract.kind === 'midboss'),
+        petitions:
+          goneIds.length > 0
+            ? state.petitions.map((p) =>
+                p.status === 'pending' && p.mercId && goneIds.includes(p.mercId) && p.kind !== 'guild_banquet'
+                  ? { ...p, status: 'rejected' as const }
+                  : p
+              )
+            : state.petitions,
+        midBossDone,
         stageStats: {
           ...state.stageStats,
           wins: state.stageStats.wins + (result.victory ? 1 : 0),
@@ -1651,18 +2416,35 @@ export const useGameStore = create<GameState>()(
           : {}),
         modal: 'none' as const,
         activeTab: 'contracts' as const,
-        lastSettled: {
-          expeditionTitle: exp.contract.title,
-          contract: exp.contract,
-          survivorIds: survivors,
-          result,
-          casualties,
-          rewardGold,
-          soldierGold,
-          bountyGold,
-          joiners: joiners.map((g) => g.id),
-        },
+        // 전선 사이에는 보고서 대신 중간 브리핑(activeRaid)을 띄운다
+        lastSettled: midRaid
+          ? null
+          : {
+              expeditionTitle: exp.contract.title,
+              contract: exp.contract,
+              survivorIds: survivors,
+              result,
+              casualties,
+              rewardGold,
+              soldierGold,
+              bountyGold,
+              joiners: joiners.map((g) => g.id),
+              droppedLoot,
+            },
         eventFeed: [
+          ...(invasionRepulsedFailed
+            ? [
+                {
+                  id: `feed_inv_fail_${Date.now()}`,
+                  turn: state.turn,
+                  text: `🚨 [${exp.contract.title}] 저지 실패! 침공군이 계속 진격 중입니다.`,
+                  tone: 'defeat' as const,
+                },
+              ]
+            : []),
+          ...(milestone
+            ? [{ id: `feed_mile_${Date.now()}`, turn: state.turn, text: milestone, tone: 'arrival' as const }]
+            : []),
           ...casualties.map((c) => ({
             id: `feed_fall_${Date.now()}_${c.merc.id}`,
             turn: state.turn,
@@ -1677,8 +2459,128 @@ export const useGameStore = create<GameState>()(
               : `🩸 [${exp.contract.title}] 패배. 보상 없이 철수했습니다.`,
             tone: (result.victory ? 'victory' : 'defeat') as FeedEntry['tone'],
           },
+          ...(droppedLoot.length > 0
+            ? [
+                {
+                  id: `feed_loot_${Date.now()}`,
+                  turn: state.turn,
+                  text: `📦 전리품 획득: ${droppedLoot.map((l) => l.name).join(', ')}`,
+                  tone: 'info' as const,
+                },
+              ]
+            : []),
           ...state.eventFeed,
         ].slice(0, 24),
+      };
+    }),
+
+  openRaidSetup: () => set({ raidSetupOpen: true }),
+  closeRaidSetup: () => set({ raidSetupOpen: false }),
+
+  launchGrandAssault: (assignments, allowForcedMarch) => {
+    const state = get();
+    const fail = (message: string) => {
+      set({ toast: warnToast(message) });
+      return { ok: false, message };
+    };
+    if (state.stageStatus !== 'playing') return fail('이미 끝난 스테이지입니다.');
+    if (state.activeRaid) return fail('이미 총력 출격이 진행 중입니다.');
+    if (!isStageBossUnlocked(state.turn, state.bossClues)) return fail('아직 산적왕의 요새를 찾지 못했습니다.');
+    if (state.pendingRewards.length > 0) return fail('보상을 먼저 골라 주세요.');
+    if (state.expeditions.some((e) => e.phase === 'arrived')) return fail('진행 중인 전투를 먼저 마쳐 주세요.');
+    if (assignments.citadel.length < 1) return fail('요새 본진에는 최소 1명이 필요합니다.');
+
+    // 양익을 먼저 치고 본진은 마지막이다
+    const queue = (['gate', 'flank', 'citadel'] as RaidFrontId[]).filter((id) => assignments[id].length > 0);
+    const over = queue.find((id) => assignments[id].length > STAGE_1_RAID_FRONTS[id].maxSlots);
+    if (over) return fail(`${STAGE_1_RAID_FRONTS[over].name}의 정원을 넘었습니다.`);
+    const allIds = queue.flatMap((id) => assignments[id]);
+    if (new Set(allIds).size !== allIds.length) return fail('한 용병을 두 전선에 보낼 수 없습니다.');
+    const party = allIds.flatMap((id) => state.roster.find((m) => m.id === id) ?? []);
+    if (party.length !== allIds.length || !party.every(isMercAvailableForSortie)) {
+      return fail('지금 출격할 수 없는 용병이 편성에 있습니다.');
+    }
+    const forced = hasForcedMarchMembers(party);
+    if (forced.length > 0 && !allowForcedMarch) {
+      return fail(`${forced.map((m) => m.name).join(', ')}은(는) 피로가 한계입니다. 강행 출격을 승인해야 나갈 수 있습니다.`);
+    }
+
+    const raidKey = Date.now();
+    const staffSlots = effectiveStaffSlotsForParty(state.staffSlots, allIds);
+    const waiting = new Map<string, string>(
+      queue.slice(1).flatMap((front) =>
+        assignments[front].map((id): [string, string] => [id, raidExpeditionId(raidKey, front)])
+      )
+    );
+    const locked = state.roster.map((m): Mercenary => {
+      const expeditionId = waiting.get(m.id);
+      return expeditionId ? { ...m, expeditionId, facility: 'idle', staffRole: null } : m;
+    });
+    const [first] = queue;
+    const { expedition, roster } = deployRaidFront(
+      { ...state, roster: locked, staffSlots },
+      raidExpeditionId(raidKey, first),
+      first,
+      assignments[first],
+      0
+    );
+
+    set({
+      roster,
+      staffSlots,
+      expeditions: [...state.expeditions, expedition],
+      activeRaid: {
+        stageNumber: STAGE_1.number,
+        title: `${STAGE_1.boss.name} 총력 출격`,
+        assignments: {
+          gate: [...assignments.gate],
+          flank: [...assignments.flank],
+          citadel: [...assignments.citadel],
+        },
+        queue,
+        currentIndex: 0,
+        outcomes: [],
+        awaitingNext: false,
+        citadelDebuffPct: 0,
+      },
+      raidSetupOpen: false,
+      partyIds: [],
+      lastSettled: null,
+      stageStats: { ...state.stageStats, sorties: state.stageStats.sorties + 1 },
+      eventFeed: pushFeed(state.eventFeed, state.turn, `⚔️ 총력 출격! ${queue.length}개 전선에 ${allIds.length}명이 나섭니다.`),
+    });
+    return { ok: true };
+  },
+
+  advanceGrandAssault: () =>
+    set((state) => {
+      const raid = state.activeRaid;
+      if (!raid?.awaitingNext || state.stageStatus !== 'playing') return state;
+      if (state.expeditions.some((e) => e.phase === 'arrived')) return state;
+      const currentIndex = raid.currentIndex + 1;
+      const front = raid.queue[currentIndex];
+      if (!front) return state;
+      const mercIds = raid.assignments[front];
+      // 대기하며 받아 둔 원정대 ID를 그대로 쓴다
+      const expId = state.roster.find((m) => mercIds.includes(m.id))?.expeditionId ?? raidExpeditionId(Date.now(), front);
+      const { expedition, roster } = deployRaidFront(state, expId, front, mercIds, raid.citadelDebuffPct);
+      return {
+        roster,
+        expeditions: [...state.expeditions, expedition],
+        activeRaid: { ...raid, currentIndex, awaitingNext: false },
+        stageStats: { ...state.stageStats, sorties: state.stageStats.sorties + 1 },
+      };
+    }),
+
+  abortGrandAssault: () =>
+    set((state) => {
+      const raid = state.activeRaid;
+      if (!raid?.awaitingNext) return state;
+      const waiting = new Set(pendingRaidMercIds(raid));
+      return {
+        roster: state.roster.map((m) => (waiting.has(m.id) ? { ...m, expeditionId: null } : m)),
+        activeRaid: null,
+        eventFeed: pushFeed(state.eventFeed, state.turn, '🏳️ 총력 출격을 중단하고 남은 전선을 물렸습니다.'),
       };
     }),
 
@@ -1688,7 +2590,7 @@ export const useGameStore = create<GameState>()(
       const targetRel = state.relationships.find((r) => r.id === relId);
       if (!targetRel) return state;
 
-      const buffs = computeStaffBuffs(state.staffSlots, state.roster);
+      const buffs = computeStaffBuffs(state.staffSlots, state.roster, state.guildRooms);
       const gain = 30 + buffs.mediationBonusAffinity;
       const nextAff = Math.min(100, targetRel.affinity + gain);
       const nextType = nextAff >= 30 ? 'rival' : targetRel.type;
@@ -1729,6 +2631,10 @@ export const useGameStore = create<GameState>()(
       const cand = state.scoutCandidates.find((c) => c.id === candidateId);
       const cost = hireCostOf(candidateId);
       if (!cand || state.gold < cost) return state;
+      const { maxRosterCap } = computeGuildRoomBuffs(state.guildRooms);
+      if (state.roster.length >= maxRosterCap) {
+        return { toast: warnToast(`길드 정원(${maxRosterCap}명)이 가득 찼습니다. 합숙소를 늘려 주세요.`) };
+      }
 
       const hiredMerc: Mercenary = {
         ...cand,
@@ -1776,7 +2682,7 @@ export const useGameStore = create<GameState>()(
       if (option.kind === 'weapon') {
         const name = WEAPONS[option.weaponId].name;
         const armory = [...state.armory, option.weaponId];
-        const wielder = state.roster.find((m) => m.id === wielderId);
+        const wielder = state.roster.find((m) => m.id === wielderId && m.unavailableReason !== 'errand');
         // 방금 돌아온 용병에게도 바로 쥐여 줄 수 있다
         if (wielder) {
           return {
@@ -1790,53 +2696,472 @@ export const useGameStore = create<GameState>()(
       if (option.kind === 'trait') {
         const merc = state.roster.find((m) => m.id === option.mercId);
         if (!merc) return { pendingRewards: [] };
+        const curLv = learnedPerkLevelOf(merc, option.perk);
+        const learned = learnedPerksOf(merc);
+        // 새 특성은 빈 슬롯이 있어야 배운다. 없으면 보상을 남겨 다른 것을 고르게 한다
+        if (curLv === 0 && learned.length >= perkSlotCap(merc)) {
+          return { toast: warnToast(`${merc.name}은(는) 특성 슬롯이 가득 찼습니다.`) };
+        }
+        const nextLv = Math.min(MAX_PERK_LEVEL, curLv + 1);
+        const verb = curLv > 0 ? '강화' : '습득';
+        const taught = addChronicle(
+          {
+            ...merc,
+            perks: curLv > 0 ? learned : [...learned, option.perk],
+            perkLevels: { ...(merc.perkLevels ?? {}), [option.perk]: nextLv },
+          },
+          state.turn,
+          'facility',
+          `📜 [${PERKS[option.perk].name}] Lv.${nextLv} ${verb}!`
+        );
         return {
-          ...done(`${merc.name}이(가) [${PERKS[option.perk].name}]을(를) 배웠습니다.`),
-          roster: state.roster.map((m) =>
-            m.id === merc.id ? { ...m, perks: [...(m.perks ?? []), option.perk] } : m
-          ),
+          ...done(`${merc.name} [${PERKS[option.perk].name}] Lv.${nextLv} ${verb}!`),
+          roster: state.roster.map((m) => (m.id === merc.id ? taught : m)),
         };
       }
       if (option.kind === 'recruit') {
         const scout = state.scoutCandidates.find((c) => c.id === option.scoutId);
         if (!scout) return { pendingRewards: [] };
+        // 살 수 없으면 보상을 남겨 두어 다른 것을 고를 수 있게 한다
+        const cost = option.cost ?? RECRUIT_VOUCHER_COST;
+        const { maxRosterCap } = computeGuildRoomBuffs(state.guildRooms);
+        if (state.roster.length >= maxRosterCap) {
+          return { toast: warnToast(`길드 정원(${maxRosterCap}명)이 가득 찼습니다.`) };
+        }
+        if (state.gold < cost) return { toast: warnToast(`영입 계약금 ${cost}G가 모자랍니다.`) };
+        const recruitedMerc =
+          option.perk && !(scout.perks ?? []).includes(option.perk)
+            ? { ...scout, perks: [...(scout.perks ?? []), option.perk] }
+            : scout;
         return {
-          ...done(`[${PERKS[option.perk].name}] ${scout.name}이(가) 길드에 들어왔습니다.`),
-          roster: [...state.roster, { ...scout, perks: [...(scout.perks ?? []), option.perk] }],
+          ...done(
+            cost > 0
+              ? `${scout.name}이(가) 추천서로 길드에 들어왔습니다. (-${cost}G)`
+              : `${scout.name}이(가) 길드에 들어왔습니다.`
+          ),
+          gold: state.gold - cost,
+          roster: [...state.roster, recruitedMerc],
           scoutCandidates: state.scoutCandidates.filter((c) => c.id !== scout.id),
         };
       }
-      if (option.kind === 'feast') {
+      if (option.kind === 'medkit' || option.kind === 'drill') {
+        const survivorIds = state.lastSettled?.survivorIds;
+        const survivors = state.roster.filter((m) => !survivorIds || survivorIds.includes(m.id));
+        const pool = survivors.length > 0 ? survivors : state.roster;
+        const target =
+          state.roster.find((m) => m.id === option.mercId) ??
+          (option.kind === 'medkit' ? [...pool].sort((a, b) => b.injury - a.injury)[0] : pool[0]);
+        if (!target) return { pendingRewards: [] };
+        const next =
+          option.kind === 'medkit'
+            ? { ...target, injury: relieve(target.injury, option.healInjury) }
+            : gainExp(target, option.expGain);
         return {
-          ...done(`잔치를 열어 모두의 피로가 ${FEAST_RELIEF} 줄었습니다.`),
-          roster: state.roster.map((m) => ({ ...m, fatigue: Math.max(0, m.fatigue - FEAST_RELIEF) })),
+          ...done(
+            option.kind === 'medkit'
+              ? `${target.name}의 상처를 치료했습니다. (부상 -${option.healInjury})`
+              : `${target.name}이(가) 특별 훈련을 받았습니다. (EXP +${option.expGain})`
+          ),
+          roster: state.roster.map((m) => (m.id === target.id ? next : m)),
         };
       }
-      return { ...done(`사례금 ${PURSE_GOLD}G를 더 받았습니다.`), gold: state.gold + PURSE_GOLD };
+      if (option.kind === 'feast') {
+        const survivorIds = state.lastSettled?.survivorIds;
+        return {
+          ...done(`잔치를 열어 ${survivorIds ? '돌아온 용병' : '모두'}의 피로가 ${option.relief} 줄었습니다.`),
+          roster: state.roster.map((m) =>
+            !survivorIds || survivorIds.includes(m.id) ? { ...m, fatigue: relieve(m.fatigue, option.relief) } : m
+          ),
+        };
+      }
+      return { ...done(`사례금 ${option.amount}G를 더 받았습니다.`), gold: state.gold + option.amount };
     }),
+
+  sellLootItem: (lootId) => {
+    const state = get();
+    const item = state.lootBag.find((l) => l.id === lootId);
+    if (!item) {
+      const message = '이미 팔았거나 없는 물건입니다.';
+      set({ toast: warnToast(message) });
+      return { ok: false, message };
+    }
+    const price = lootSellPrice(
+      item,
+      blackmarketLevelOf(state.guildRooms),
+      computeWorldEventModifiers(state.upcomingEvents)
+    );
+    const message = `[${item.name}] 매각 (+${price}G)`;
+    set({
+      gold: state.gold + price,
+      lootBag: state.lootBag.filter((l) => l.id !== lootId),
+      eventFeed: pushFeed(state.eventFeed, state.turn, `💰 ${message}`),
+      toast: { id: Date.now(), text: message, tone: 'success' },
+    });
+    return { ok: true, message };
+  },
+
+  sellAllLoot: () => {
+    const state = get();
+    const count = state.lootBag.length;
+    if (count === 0) {
+      set({ toast: warnToast('팔 전리품이 없습니다.') });
+      return { ok: false, count: 0, totalGold: 0 };
+    }
+    const level = blackmarketLevelOf(state.guildRooms);
+    const mods = computeWorldEventModifiers(state.upcomingEvents);
+    const totalGold = state.lootBag.reduce((sum, item) => sum + lootSellPrice(item, level, mods), 0);
+    const message = `전리품 ${count}점 일괄 매각 (+${totalGold}G)`;
+    set({
+      gold: state.gold + totalGold,
+      lootBag: [],
+      eventFeed: pushFeed(state.eventFeed, state.turn, `💰 ${message}`),
+      toast: { id: Date.now(), text: message, tone: 'success' },
+    });
+    return { ok: true, count, totalGold };
+  },
+
+  sellArmoryWeapon: (weaponId) => {
+    const state = get();
+    // 같은 무기가 여러 자루일 수 있어 한 자루만 뺀다
+    const index = state.armory.findIndex((id) => id === weaponId);
+    const weapon = WEAPONS[weaponId];
+    if (index < 0 || !weapon) {
+      const message = '무기고에 없는 무기입니다.';
+      set({ toast: warnToast(message) });
+      return { ok: false, message };
+    }
+    const price = weaponSellPrice(
+      weaponId,
+      blackmarketLevelOf(state.guildRooms),
+      computeWorldEventModifiers(state.upcomingEvents)
+    );
+    const message = `[${weapon.name}] 매각 (+${price}G)`;
+    set({
+      gold: state.gold + price,
+      armory: state.armory.filter((_, i) => i !== index),
+      eventFeed: pushFeed(state.eventFeed, state.turn, `💰 ${message}`),
+      toast: { id: Date.now(), text: message, tone: 'success' },
+    });
+    return { ok: true, message };
+  },
+
+  buyShopOffer: (offerId, _targetMercId) => {
+    const state = get();
+    const fail = (message: string) => {
+      set({ toast: warnToast(message) });
+      return { ok: false, message };
+    };
+    const offer = state.shopOffers.find((o) => o.id === offerId);
+    if (!offer || offer.sold) return fail('이미 팔렸거나 없는 품목입니다.');
+    if (state.gold < offer.price) return fail(`구매 비용 ${offer.price}G가 모자랍니다.`);
+
+    const soldOffers = state.shopOffers.map((o) => (o.id === offerId ? { ...o, sold: true } : o));
+
+    if (offer.kind === 'weapon') {
+      if (!offer.weaponId) return fail('무기 정보가 없습니다.');
+      const message = `[${offer.name}] 구매 (-${offer.price}G) · 무기고에 보관`;
+      set({
+        armory: [...state.armory, offer.weaponId],
+        gold: state.gold - offer.price,
+        shopOffers: soldOffers,
+        eventFeed: pushFeed(state.eventFeed, state.turn, `🛒 ${message}`),
+        toast: { id: Date.now(), text: message, tone: 'success' },
+      });
+      return { ok: true, message };
+    }
+
+    // 보급품은 바로 쓰지 않고 길드 본부 가방에 담는다
+    const item: ConsumableItem = {
+      id: `item_${Date.now()}_${offer.kind}`,
+      kind: offer.kind,
+      name: offer.name,
+      desc: offer.desc,
+      iconId: offer.iconId ?? 'item_heal_salve',
+      boughtTurn: state.turn,
+    };
+    const message = `🛒 [${offer.name}] 구매 (-${offer.price}G) · 길드 본부 가방에 보관했습니다`;
+    set({
+      consumableBag: [...state.consumableBag, item],
+      gold: state.gold - offer.price,
+      shopOffers: soldOffers,
+      eventFeed: pushFeed(state.eventFeed, state.turn, message),
+      toast: { id: Date.now(), text: message, tone: 'success' },
+    });
+    return { ok: true, message };
+  },
+
+  useConsumableItem: (itemId, targetMercId) => {
+    const state = get();
+    const fail = (message: string) => {
+      set({ toast: warnToast(message) });
+      return { ok: false, message };
+    };
+    const item = state.consumableBag.find((i) => i.id === itemId);
+    if (!item) return fail('가방에 없는 보급품입니다.');
+
+    let changes: Partial<GameState> = {};
+    let effect = '';
+    let milestone: string | null = null;
+
+    if (item.kind === 'consumable_heal' || item.kind === 'consumable_rest') {
+      const merc = state.roster.find((m) => m.id === targetMercId);
+      if (!merc) return fail('사용할 용병을 골라 주세요.');
+      if (merc.expeditionId) return fail(`${merc.name}은(는) 원정 중입니다.`);
+      if (merc.unavailableReason === 'errand') return fail(errandBlockMessage(merc.name));
+      const key = item.kind === 'consumable_heal' ? 'injury' : 'fatigue';
+      const label = key === 'injury' ? '부상' : '피로';
+      if (merc[key] <= 0) return fail(`${merc.name}은(는) 덜어낼 ${label}가(이) 없습니다.`);
+      const next = relieve(merc[key], key === 'injury' ? 20 : 26);
+      effect = `${merc.name} ${label} ${merc[key]}→${next}`;
+      changes = {
+        roster: state.roster.map((m) =>
+          m.id === merc.id ? addChronicle({ ...m, [key]: next }, state.turn, 'facility', `[${item.name}] ${effect}`) : m
+        ),
+      };
+    } else if (item.kind === 'consumable_clue') {
+      if (state.bossClues >= 100) return fail('더 모을 단서가 없습니다.');
+      const bossClues = clampClues(state.bossClues + 12);
+      milestone = clueMilestoneText(state.bossClues, bossClues);
+      effect = `산적왕 추적도 ${state.bossClues}%→${bossClues}%`;
+      changes = {
+        bossClues,
+        ...(milestone
+          ? {
+              contracts: withMidBoss(state.turn, state.contracts, state.expeditions, state.midBossDone, bossClues),
+            }
+          : {}),
+      };
+    } else {
+      // 전투를 앞둔 용병의 관계를 바꾸면 정해 둔 전투 결과가 달라진다
+      const fighting = new Set([
+        ...state.expeditions.filter((e) => e.phase === 'arrived').flatMap((e) => e.partyIds),
+        ...pendingRaidMercIds(state.activeRaid),
+      ]);
+      const open = state.relationships
+        .filter((r) => r.affinity < 100 && !fighting.has(r.sourceId) && !fighting.has(r.targetId))
+        .sort((a, b) => a.affinity - b.affinity);
+      // 고른 용병의 관계를 먼저 풀고, 없으면 전체에서 가장 나쁜 관계를 고른다
+      const worst = open.find((r) => r.sourceId === targetMercId || r.targetId === targetMercId) ?? open[0];
+      if (!worst) return fail('화해의 차를 나눌 관계가 없습니다.');
+      const affinity = Math.min(100, worst.affinity + 25);
+      const reconciled = worst.type === 'nemesis' && affinity >= 30;
+      const names = [worst.sourceId, worst.targetId].map((id) => state.roster.find((m) => m.id === id)?.name ?? '?');
+      effect = `${names.join('·')} 친밀도 ${worst.affinity}→${affinity}`;
+      changes = {
+        relationships: state.relationships.map((r) =>
+          r.id === worst.id
+            ? { ...r, affinity, ...(reconciled ? { type: 'rival' as const, label: '라이벌' } : {}) }
+            : r
+        ),
+      };
+    }
+
+    const message = `[${item.name}] 사용 · ${effect}`;
+    const feed = pushFeed(state.eventFeed, state.turn, `🎒 ${message}`);
+    set({
+      ...changes,
+      consumableBag: state.consumableBag.filter((i) => i.id !== itemId),
+      eventFeed: milestone ? pushFeed(feed, state.turn, milestone) : feed,
+      toast: { id: Date.now(), text: milestone ?? message, tone: 'success' },
+    });
+    return { ok: true, message };
+  },
+
+  sellMercenary: (mercId, buyerGuildName) => {
+    const state = get();
+    const fail = (message: string) => {
+      set({ toast: warnToast(message) });
+      return { ok: false, message };
+    };
+    const merc = state.roster.find((m) => m.id === mercId);
+    if (!merc) return fail('용병을 찾을 수 없습니다.');
+    if (merc.expeditionId) return fail(`${merc.name}은(는) 원정 중이라 이적시킬 수 없습니다.`);
+    if (merc.unavailableReason === 'errand') return fail(errandBlockMessage(merc.name));
+    if (state.roster.length <= 1) return fail('마지막 남은 용병은 이적시킬 수 없습니다.');
+
+    const price = mercSalePrice(
+      merc,
+      blackmarketLevelOf(state.guildRooms),
+      computeWorldEventModifiers(state.upcomingEvents)
+    );
+    const bonded = new Set(
+      state.relationships
+        .filter((r) => (r.type === 'lover' || r.type === 'best_friend') && (r.sourceId === mercId || r.targetId === mercId))
+        .map((r) => (r.sourceId === mercId ? r.targetId : r.sourceId))
+    );
+    const roster = state.roster.map((m) =>
+      bonded.has(m.id)
+        ? addChronicle(
+            { ...m, fatigue: Math.min(100, m.fatigue + 16) },
+            state.turn,
+            'relation',
+            `가까웠던 ${merc.name}이(가) [${buyerGuildName}]에 팔려 가 마음이 상했습니다. (피로 +16)`
+          )
+        : m
+    );
+    const message = `${merc.name}을(를) [${buyerGuildName}]에 이적시켰습니다. (+${price}G, 명성 -5)`;
+
+    set({
+      ...removeFromGuild({ ...state, roster }, [mercId]),
+      gold: state.gold + price,
+      renown: Math.max(0, state.renown - 5),
+      armory: [...state.armory, merc.weaponId],
+      fallen: [
+        { merc, fate: 'sold', turn: state.turn, cause: `[${buyerGuildName}]에 이적 매각 (+${price}G)` },
+        ...state.fallen,
+      ],
+      petitions: state.petitions.map((p) =>
+        p.status === 'pending' && p.mercId === mercId && p.kind !== 'guild_banquet'
+          ? { ...p, status: 'rejected' as const }
+          : p
+      ),
+      eventFeed: pushFeed(state.eventFeed, state.turn, `🤝 ${message}`),
+      toast: { id: Date.now(), text: message, tone: 'info' },
+    });
+    return { ok: true, message };
+  },
 
   dismissLastSettled: () => set({ lastSettled: null }),
   dismissLeaverNotice: () => set({ leaverNotice: [] }),
+  devGrantGold: (delta) => set((state) => ({ gold: Math.max(0, state.gold + delta) })),
+  devAddClues: (delta) =>
+    set((state) => {
+      const bossClues = clampClues(state.bossClues + delta);
+      return {
+        bossClues,
+        contracts: withMidBoss(state.turn, state.contracts, state.expeditions, state.midBossDone, bossClues),
+      };
+    }),
+  devSpawnInvasion: () =>
+    set((state) => {
+      const existing = state.contracts.find((c) => c.kind === 'invasion');
+      const invasion = existing ?? createInvasionContract(state.turn, state.contracts, state.guests);
+      return {
+        ...(existing ? {} : { contracts: [invasion, ...state.contracts] }),
+        selectedContractId: invasion.id,
+        partyIds: state.partyIds.slice(0, invasion.slots),
+        toast: {
+          id: Date.now(),
+          text: existing ? `이미 침공 의뢰가 있습니다: ${invasion.title}` : `🚨 침공 소환: ${invasion.title}`,
+          tone: existing ? 'info' : 'warn',
+        },
+      };
+    }),
+  devAdjustMercCondition: (mercId, fatigueDelta, injuryDelta) =>
+    set((state) => {
+      const clamp = (value: number) => Math.max(0, Math.min(100, value));
+      return {
+        roster: state.roster.map((m) =>
+          m.id === mercId
+            ? { ...m, fatigue: clamp(m.fatigue + fatigueDelta), injury: clamp(m.injury + injuryDelta) }
+            : m
+        ),
+      };
+    }),
     }),
     {
       // 경제와 전투 규칙이 바뀌어 새 이름으로 저장한다. 예전 저장(stampgo-save-v1)은 지우지 않고 남겨 둔다
       name: 'stampgo-stage-save',
-      version: 3,
+      version: 9,
       migrate: (persisted, version) => {
-        const old = persisted as GameData;
-        if (version >= 3) return old;
-        // v2 이전: 아군 부대와 적 구성이 없던 의뢰를 새로 뽑고, 전투 전이던 원정대는 길드로 돌려보낸다
-        const waiting = old.expeditions.filter((e) => e.phase !== 'returning').map((e) => e.id);
-        const contracts = refreshContracts(old.turn, [], [], old.midBossDone, {});
-        return {
-          ...old,
-          guests: {},
-          contracts,
-          selectedContractId: contracts[0].id,
-          partyIds: [],
-          expeditions: old.expeditions.filter((e) => !waiting.includes(e.id)),
-          roster: old.roster.map((m) => (m.expeditionId && waiting.includes(m.expeditionId) ? { ...m, expeditionId: null } : m)),
+        // v8 이하: 특성 레벨이 없던 저장은 배운 특성을 모두 Lv.1 로 채운다
+        const withPerkLevels = (data: GameData): GameData => ({
+          ...data,
+          roster: data.roster.map((m) =>
+            m.perkLevels ? m : { ...m, perkLevels: Object.fromEntries((m.perks ?? []).map((id) => [id, 1])) }
+          ),
+        });
+        let old = persisted as GameData;
+        // v6 이하: 전리품과 상점이 없고, 선택한 의뢰를 저장하지 않던 저장
+        const withShop = (data: GameData): GameData => ({
+          ...data,
+          selectedContractId: data.contracts.some((c) => c.id === data.selectedContractId)
+            ? data.selectedContractId
+            : data.contracts[0]?.id ?? '',
+          lootBag: data.lootBag ?? [],
+          consumableBag: data.consumableBag ?? [],
+          shopOffers:
+            data.shopOffers ??
+            generateShopOffers(
+              data.turn,
+              blackmarketLevelOf(data.guildRooms ?? []),
+              ownedWeaponIds(data.armory ?? [], data.roster),
+              computeWorldEventModifiers(data.upcomingEvents ?? INITIAL_UPCOMING_EVENTS)
+            ),
+        });
+        if (version >= 8) return withPerkLevels(old);
+        // v7: 보급품 가방이 없던 저장
+        if (version >= 7) return withPerkLevels({ ...old, consumableBag: old.consumableBag ?? [] });
+        if (version >= 6) return withPerkLevels(withShop(old));
+        // v5 이하: 추적도와 총력 출격이 없고, 최종 보스가 게시판 의뢰였던 저장
+        const withRaid = (data: GameData): GameData => {
+          const contracts = data.contracts.filter((c) => c.kind !== 'stageboss');
+          return {
+            ...data,
+            bossClues: data.bossClues ?? 0,
+            activeRaid: data.activeRaid ?? null,
+            contracts,
+            selectedContractId: contracts.some((c) => c.id === data.selectedContractId)
+              ? data.selectedContractId
+              : contracts[0]?.id ?? '',
+          };
         };
+        if (version >= 5) return withPerkLevels(withShop(withRaid(old)));
+        // v4 이하: 출격 불가 사유가 없던 저장
+        const withAvailability = (data: GameData): GameData => ({
+          ...data,
+          roster: data.roster.map((m) => ({ ...m, unavailableReason: m.unavailableReason ?? null })),
+        });
+        if (version >= 4) return withPerkLevels(withShop(withRaid(withAvailability(old))));
+        if (version < 3) {
+          // v2 이전: 아군 부대와 적 구성이 없던 의뢰를 새로 뽑고, 전투 전이던 원정대는 길드로 돌려보낸다
+          const waiting = old.expeditions.filter((e) => e.phase !== 'returning').map((e) => e.id);
+          const contracts = refreshContracts(old.turn, [], [], old.midBossDone, {});
+          old = {
+            ...old,
+            guests: {},
+            contracts,
+            selectedContractId: contracts[0].id,
+            partyIds: [],
+            expeditions: old.expeditions.filter((e) => !waiting.includes(e.id)),
+            roster: old.roster.map((m) =>
+              m.expeditionId && waiting.includes(m.expeditionId) ? { ...m, expeditionId: null } : m
+            ),
+          };
+        }
+        // v3 이전: 결재 서류와 관리 기록을 채우고, 방 정원과 남아 있던 보상을 새 규칙에 맞춘다
+        const guildRooms = (old.guildRooms ?? createInitialGuildRooms()).map((r) =>
+          r.type === 'excavation' ? r : { ...r, capacity: getRoomCapacity(r.type, r.level) }
+        );
+        const pendingRewards = (old.pendingRewards ?? []).map((o): RewardOption => {
+          if (o.kind === 'recruit') {
+            return {
+              kind: 'recruit',
+              scoutId: o.scoutId,
+              cost: o.cost ?? 0,
+              ...(o.perk ? { perk: o.perk } : {}),
+            };
+          }
+          if (o.kind === 'feast') return { kind: 'feast', relief: o.relief ?? FEAST_RELIEF };
+          if (o.kind === 'purse') return { kind: 'purse', amount: o.amount ?? PURSE_GOLD_LOW };
+          return o;
+        });
+        return withPerkLevels(withShop(withRaid(withAvailability({
+          ...old,
+          guildRooms,
+          pendingRewards,
+          petitions:
+            old.petitions ??
+            generateTurnPetitions({
+              turn: old.turn,
+              roster: old.roster,
+              scoutCandidates: old.scoutCandidates,
+              gold: old.gold,
+              maxRosterCap: computeGuildRoomBuffs(guildRooms).maxRosterCap,
+            }),
+          careUsedMercIds: old.careUsedMercIds ?? [],
+          freeAdviseTurn: old.freeAdviseTurn ?? 0,
+        }))));
       },
       partialize: (state) => ({
         turn: state.turn,
@@ -1846,12 +3171,16 @@ export const useGameStore = create<GameState>()(
         scoutCandidates: state.scoutCandidates,
         relationships: state.relationships,
         contracts: state.contracts,
+        selectedContractId: state.selectedContractId,
         partyIds: state.partyIds,
         guildRooms: state.guildRooms,
         expeditions: state.expeditions,
         staffSlots: state.staffSlots,
         armory: state.armory,
         pendingRewards: state.pendingRewards,
+        lootBag: state.lootBag,
+        consumableBag: state.consumableBag,
+        shopOffers: state.shopOffers,
         worldForecast: state.worldForecast,
         upcomingEvents: state.upcomingEvents,
         eventFeed: state.eventFeed,
@@ -1859,10 +3188,15 @@ export const useGameStore = create<GameState>()(
         stageFailReason: state.stageFailReason,
         stageStats: state.stageStats,
         midBossDone: state.midBossDone,
+        bossClues: state.bossClues,
+        activeRaid: state.activeRaid,
         guests: state.guests,
         unpaidStreak: state.unpaidStreak,
         fallen: state.fallen,
         leaverNotice: state.leaverNotice,
+        petitions: state.petitions,
+        careUsedMercIds: state.careUsedMercIds,
+        freeAdviseTurn: state.freeAdviseTurn,
       }),
     }
   )
@@ -1920,8 +3254,8 @@ function applyAffinityDelta(
 }
 
 /** 피로, 부상, 출격, 영입이 바뀔 때마다 길드에 남은 용병이 알맞은 방으로 옮겨 간다 */
-function applyRooms({ roster }: { roster: Mercenary[] }) {
-  const settled = settleRooms(roster);
+function applyRooms({ roster, guildRooms }: { roster: Mercenary[]; guildRooms: GuildRoomState[] }) {
+  const settled = settleRooms(roster, guildRooms);
   if (settled !== roster) useGameStore.setState({ roster: settled });
 }
 useGameStore.subscribe(applyRooms);

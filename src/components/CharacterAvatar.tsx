@@ -3,7 +3,7 @@ import { SdAvatar, type SdAvatarProps } from './SdAvatar';
 
 /** 외형 레시피에 영향을 주는 용병 필드 전체 */
 type MercLook = Pick<Mercenary, 'id' | 'name' | 'raceId' | 'classId'> &
-  Partial<Pick<Mercenary, 'personality' | 'fatigue' | 'injury' | 'facility'>>;
+  Partial<Pick<Mercenary, 'personality' | 'fatigue' | 'injury' | 'facility' | 'weaponId'>>;
 
 type CharacterAvatarProps = Pick<SdAvatarProps, 'size' | 'shape' | 'framing' | 'grayscale' | 'chemiMode'> & {
   merc: MercLook;
@@ -24,6 +24,7 @@ export function CharacterAvatar({ merc, ...view }: CharacterAvatarProps) {
       fatigue={merc.fatigue}
       injury={merc.injury}
       facility={merc.facility}
+      weaponId={merc.weaponId}
       {...view}
     />
   );

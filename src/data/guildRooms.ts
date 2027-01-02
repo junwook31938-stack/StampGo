@@ -17,6 +17,12 @@ export const ROOM_CAPACITY_BY_LEVEL: Record<1 | 2 | 3, number> = {
   3: 6,
 };
 
+/** 시설 종류와 레벨에 따른 정원. 라운지는 다른 방보다 넓다 */
+export function getRoomCapacity(type: GuildRoomType, level: 1 | 2 | 3): number {
+  if (type === 'lounge') return ROOM_CAPACITY_BY_LEVEL[level] + 2;
+  return ROOM_CAPACITY_BY_LEVEL[level];
+}
+
 export const GUILD_ROOM_META: Record<GuildRoomType, GuildRoomMeta> = {
   lounge: {
     type: 'lounge',
@@ -64,7 +70,7 @@ export const GUILD_ROOM_META: Record<GuildRoomType, GuildRoomMeta> = {
     zone: 'surface_ext',
     buildCost: 320,
     upgradeCosts: [360, 720],
-    description: '최대 로스터 정원을 확장합니다 (8 → 16 → 30명).',
+    description: '최대 로스터 정원을 확장합니다 (8 → 12 → 18 → 24명).',
   },
   counseling: {
     type: 'counseling',
@@ -144,7 +150,7 @@ export function createInitialGuildRooms(): GuildRoomState[] {
     { id: 'room_3_l', type: 'excavation', floor: 3, side: 'left', level: 1, capacity: 0, assignedMercIds: [], staffId: null },
     { id: 'room_3_r', type: 'excavation', floor: 3, side: 'right', level: 1, capacity: 0, assignedMercIds: [], staffId: null },
     // 지상 2층 (기본 시설)
-    { id: 'room_2_l', type: 'lounge', floor: 2, side: 'left', level: 1, capacity: 2, assignedMercIds: [], staffId: null },
+    { id: 'room_2_l', type: 'lounge', floor: 2, side: 'left', level: 1, capacity: 4, assignedMercIds: [], staffId: null },
     { id: 'room_2_r', type: 'training', floor: 2, side: 'right', level: 1, capacity: 2, assignedMercIds: [], staffId: null },
     // 지상 1층 (기본 시설)
     { id: 'room_1_l', type: 'clinic', floor: 1, side: 'left', level: 1, capacity: 2, assignedMercIds: [], staffId: null },
@@ -162,6 +168,14 @@ export interface GuildRoomBuffs {
   supplySlots: number;
   sanatoriumHealBonusPct: number;
   blackmarketUnlocked: boolean;
+  /** 훈련장 레벨에 따른 훈련 경험치 보너스 */
+  trainingRoomBonusPct: number;
+  /** 의무실 레벨에 따른 회복 보너스 */
+  clinicRoomBonusPct: number;
+  /** 라운지 레벨에 따라 더 풀리는 피로 */
+  loungeFatigueBonus: number;
+  /** 대장간 레벨에 따른 무기 공격력 보너스 */
+  forgeAtkBonusPct: number;
 }
 
 export function computeGuildRoomBuffs(rooms: GuildRoomState[]): GuildRoomBuffs {
@@ -171,10 +185,23 @@ export function computeGuildRoomBuffs(rooms: GuildRoomState[]): GuildRoomBuffs {
   let supplySlots = 1;
   let sanatoriumHealBonusPct = 0;
   let blackmarketUnlocked = false;
+  let trainingRoomBonusPct = 0;
+  let clinicRoomBonusPct = 0;
+  let loungeFatigueBonus = 0;
+  let forgeAtkBonusPct = 0;
+  const byLevel = (level: 1 | 2 | 3, values: [number, number, number]) => values[level - 1];
 
   for (const r of rooms) {
-    if (r.type === 'dormitory') {
-      maxRosterCap = Math.max(maxRosterCap, r.level === 1 ? 16 : r.level === 2 ? 22 : 30);
+    if (r.type === 'training') {
+      trainingRoomBonusPct = Math.max(trainingRoomBonusPct, byLevel(r.level, [0, 25, 55]));
+    } else if (r.type === 'clinic') {
+      clinicRoomBonusPct = Math.max(clinicRoomBonusPct, byLevel(r.level, [0, 25, 55]));
+    } else if (r.type === 'lounge') {
+      loungeFatigueBonus = Math.max(loungeFatigueBonus, byLevel(r.level, [0, 6, 12]));
+    } else if (r.type === 'forge') {
+      forgeAtkBonusPct = Math.max(forgeAtkBonusPct, byLevel(r.level, [0, 6, 13]));
+    } else if (r.type === 'dormitory') {
+      maxRosterCap = Math.max(maxRosterCap, byLevel(r.level, [12, 18, 24]));
     } else if (r.type === 'counseling') {
       counselingBonusPct += r.level * 15;
     } else if (r.type === 'intel') {
@@ -195,5 +222,9 @@ export function computeGuildRoomBuffs(rooms: GuildRoomState[]): GuildRoomBuffs {
     supplySlots,
     sanatoriumHealBonusPct,
     blackmarketUnlocked,
+    trainingRoomBonusPct,
+    clinicRoomBonusPct,
+    loungeFatigueBonus,
+    forgeAtkBonusPct,
   };
 }

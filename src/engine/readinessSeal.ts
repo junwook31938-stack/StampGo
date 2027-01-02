@@ -1,4 +1,6 @@
 import { CLASSES } from '../data/classes';
+import { computeGuildRoomBuffs } from '../data/guildRooms';
+import { getFatigueTier } from '../rules/fatigue';
 import { RACES } from '../data/races';
 import { evaluatePartyReactions } from '../data/reactions';
 import { TERRAINS } from '../data/terrains';
@@ -7,6 +9,7 @@ import type {
   ActiveSynergy,
   BaseStats,
   Contract,
+  GuildRoomState,
   Mercenary,
   ReadinessSealKind,
   ReadinessSealResult,
@@ -26,7 +29,8 @@ import type {
  */
 export function computeStaffBuffs(
   staffSlots: StaffSlotState[],
-  roster: Mercenary[]
+  roster: Mercenary[],
+  guildRooms?: GuildRoomState[]
 ): StaffBuffSummary {
   const getMerc = (roleId: StaffSlotState['roleId']) => {
     const slot = staffSlots.find((s) => s.roleId === roleId);
@@ -65,24 +69,25 @@ export function computeStaffBuffs(
     ? Math.round(10 + counselor.stats.cha * 0.4 + counselor.stats.wil * 0.3)
     : 0;
 
+  const room = guildRooms ? computeGuildRoomBuffs(guildRooms) : null;
+  const counseling = room?.counselingBonusPct ?? 0;
+
   return {
-    trainingExpBonusPct,
-    clinicHealBonusPct,
-    weaponAtkBonusPct,
+    trainingExpBonusPct: trainingExpBonusPct + (room?.trainingRoomBonusPct ?? 0),
+    clinicHealBonusPct:
+      clinicHealBonusPct + (room ? room.clinicRoomBonusPct + room.sanatoriumHealBonusPct : 0),
+    weaponAtkBonusPct: weaponAtkBonusPct + (room?.forgeAtkBonusPct ?? 0),
     sortieFatigueReductionPct,
     blindDecodeLevel,
-    chemiGainBonusPct,
-    mediationBonusAffinity,
+    chemiGainBonusPct: chemiGainBonusPct + counseling,
+    mediationBonusAffinity: mediationBonusAffinity + Math.round(counseling / 3),
   };
 }
 
 export function getConditionMultiplier(fatigue: number, injury: number, vit = 30): number {
-  // VIT(체력)가 높을수록 피로 페널티 저항
-  const vitResist = Math.max(0.65, 1 - (vit - 20) * 0.006);
-  let pen = 0;
-  if (fatigue > 85) pen += 0.34 * vitResist;
-  else if (fatigue > 60) pen += 0.21 * vitResist;
-  else if (fatigue > 30) pen += 0.09 * vitResist;
+  // VIT(체력)가 높으면 피로 페널티를 조금 덜 받는다 (최대 15%)
+  const vitResist = Math.min(1, Math.max(0.85, 1 - (vit - 20) * 0.003));
+  let pen = (1 - getFatigueTier(fatigue).statMult) * vitResist;
 
   if (injury > 60) pen += 0.25;
   else if (injury > 25) pen += 0.12;
@@ -170,12 +175,15 @@ export function computeMercenaryStats(
   let critBonus = (s.per - 20) * 0.0045 + weapon.critBonus;
   if (temperament === 'berserker') critBonus += 0.1;
   if (terrainId === 'night' && quirks.includes('nocturnal')) critBonus += 0.06;
-  const critRate = Math.max(0.05, Math.min(0.8, cls.baseStats.critRate + (race.statMod.critRate ?? 0) + critBonus));
+  // 지치면 치명타와 회피가 먼저 무뎌진다
+  const { critEvadeMult } = getFatigueTier(merc.fatigue);
+  const critRate =
+    Math.max(0.05, Math.min(0.8, cls.baseStats.critRate + (race.statMod.critRate ?? 0) + critBonus)) *
+    critEvadeMult;
 
-  const evasion = Math.min(
-    0.42,
-    Math.max(0.02, (s.agi - 15) * 0.0045 + (temperament === 'cautious' ? 0.06 : 0))
-  );
+  const evasion =
+    Math.min(0.42, Math.max(0.02, (s.agi - 15) * 0.0045 + (temperament === 'cautious' ? 0.06 : 0))) *
+    critEvadeMult;
 
   // INT + TEC가 무기 스킬 위력 및 쿨타임 보정
   const skillPowerMult = 1 + (s.int * 0.0085 + s.tec * 0.0095);
@@ -290,6 +298,12 @@ export function evaluateReadinessSeal(
     avgPer += merc.stats.per;
     if (merc.fatigue >= 65) exhaustedCount++;
     if (merc.injury >= 30) injuredCount++;
+    const tier = getFatigueTier(merc.fatigue);
+    if (tier.needsForcedMarch) {
+      warnings.push(`${merc.name}: 피로 ${merc.fatigue} [${tier.label}] 강행 출격 승인 필요 (번아웃 은퇴 위험)`);
+    } else if (tier.flatOverworkInjury > 0) {
+      warnings.push(`${merc.name}: 피로 ${merc.fatigue} [${tier.label}] 과로 부상 +${tier.flatOverworkInjury} 위험`);
+    }
     if (
       merc.personality.quirks.includes('heirloom_refusal') &&
       WEAPONS[merc.weaponId]?.isHeirloom

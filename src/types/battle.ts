@@ -2,6 +2,7 @@ import type {
   ClassId,
   CombatBreakdownEntry,
   CombatTemperament,
+  ContractObjective,
   ForceGroup,
   MercenaryPersonality,
   PerkId,
@@ -34,6 +35,8 @@ export interface BattleUnit {
   isHeirloomWeapon: boolean;
   /** 무기와 특성에서 온 능력 */
   perks: PerkId[];
+  /** 특성별 실효 레벨 (개인 학습 레벨 + 무기 보너스, 최대 10) */
+  perkLevels: Partial<Record<PerkId, number>>;
   /** 이번 전투에서 쌓인 추가 공격 배율 (달아오르는 피) */
   frenzy: number;
   unyieldingUsed: boolean;
@@ -122,6 +125,12 @@ export interface BattleUnit {
   cryTimer: number;
   retargetTimer: number;
   enemySpriteId?: string;
+  /** 특수 목표 오브젝트(상단 마차 / 성문 바리케이드) */
+  isObjective?: 'wagon' | 'gate';
+  /** 적대 세력 원한 발동 시 공격 보너스(%) */
+  grudgeBonusPct?: number;
+  /** 발동된 원한 세력명 */
+  grudgeFaction?: string;
   kills: number;
   targetId: string | null;
 }
@@ -180,7 +189,7 @@ export interface SlashVfx {
 
 export interface FloatingCallout {
   id: string;
-  kind: 'damage' | 'combo' | 'clash' | 'bump' | 'skill';
+  kind: 'damage' | 'combo' | 'clash' | 'bump' | 'skill' | 'bark';
   x: number;
   y: number;
   vy: number;
@@ -209,6 +218,8 @@ export interface BattleConfig {
   terrainId: TerrainId;
   /** 기준 전력 */
   power: number;
+  /** 적 부대에만 적용되는 배율 (총력 출격 양익 승리 약화 등, 아군 병사는 유지) */
+  enemyPowerMult?: number;
   enemies: ForceGroup[];
   allies: ForceGroup[];
   factionName?: string;
@@ -217,6 +228,10 @@ export interface BattleConfig {
   chemiGainBonusPct?: number;
   /** 같은 시드면 전투가 똑같이 흘러간다. 없으면 매번 새로 뽑는다 */
   seed?: number;
+  /** 특수 전투 목표 (미지정 시 annihilate) */
+  objective?: ContractObjective;
+  /** 호위/방어 유지 시간(초) */
+  objectiveDurationSec?: number;
 }
 
 export interface BattleRelationDelta {
@@ -234,8 +249,14 @@ export interface BattleGrudgeEvent {
   reason: string;
 }
 
-/** cleared 적 전멸, retreated 부대가 무너져 철수, wiped 내 용병 전멸, timeout 제한 시간 초과 */
-export type BattleEndReason = 'cleared' | 'retreated' | 'wiped' | 'timeout';
+/** cleared 적 전멸, objective_complete 호위·방어 달성, objective_failed 호위·방어 실패, retreated 철수, wiped 전멸, timeout 초과 */
+export type BattleEndReason =
+  | 'cleared'
+  | 'objective_complete'
+  | 'objective_failed'
+  | 'retreated'
+  | 'wiped'
+  | 'timeout';
 
 export interface BattleResult {
   victory: boolean;
@@ -299,6 +320,16 @@ export interface BattleHudSnapshot {
   isSlowMo: boolean;
   activeCutin: ChemiCutinEvent | null;
   cameraZoom: number;
+  /** 호위/방어 특수 목표 실시간 진행 현황 */
+  objectiveProgress?: {
+    kind: ContractObjective;
+    label: string;
+    hp: number;
+    maxHp: number;
+    progressPct: number;
+    remainingSec: number;
+    completed: boolean;
+  } | null;
   finished: boolean;
   result: BattleResult | null;
 }

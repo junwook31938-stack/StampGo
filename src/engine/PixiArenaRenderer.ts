@@ -10,17 +10,19 @@ import {
   Texture,
   TilingSprite,
 } from 'pixi.js';
-import { AVATAR_CANVAS_SIZE } from '../data/avatarAnchors';
+import { ALL_ALLY_SPRITE_IDS, resolveAllySpriteId } from '../data/allySprites';
+import { AVATAR_CANVAS_SIZE, muzzleForFace } from '../data/avatarAnchors';
 import { TERRAINS } from '../data/terrains';
 import { WEAPONS } from '../data/weapons';
 import { FORCE_TUNING, GUEST_PERSONALITY, specOf } from '../rules/forces';
 import { useAvatarStudioStore } from '../store/useAvatarStudioStore';
 import type { BattleProp, BattleUnit, FloatingCallout, SlashVfx } from '../types/battle';
-import { muzzleForFace } from '../data/avatarAnchors';
 import type { MercAppearance, TerrainId, WeaponStyle } from '../types/game';
 import {
+  getAllySpriteUrl,
   getAvatarPartUrl,
   getEnemySpriteUrl,
+  getMapMarkerUrl,
   getNpcSpriteUrl,
   getPropSpriteUrl,
   getTileUrl,
@@ -34,14 +36,20 @@ import { buildPixiAvatar, type PixiAvatar } from './pixiAvatar';
 
 interface UnitVisual {
   root: Container;
+  standeeBase?: Graphics;
   bodyGroup: Container;
   bodyGfx?: Graphics;
   enemySprite?: Sprite;
+  allyFxSprite?: Sprite;
   avatar?: PixiAvatar;
   defaultFaceId?: string;
   currentFaceId?: string;
   currentFxId?: string;
   fxUntil: number;
+  /** 3D 종이 뒤집기 애니메이션용 현재 X 배율 (-1 ~ +1) */
+  flipScale: number;
+  /** 스티커 팝인 애니메이션 타이머 (0 ~ 1) */
+  fxPop: number;
   shieldGfx: Graphics;
   weaponPivot: Container;
   weaponSprite?: Sprite;
@@ -212,6 +220,9 @@ export class PixiArenaRenderer {
     for (const id of Object.values(VFX_TEXTURE_MAP)) if (id) urls.add(getVfxUrl(id));
     for (const id of [MARK_ID, 'vfx_arrow_proj', 'vfx_hit_starburst', 'vfx_explosion', 'vfx_lightning']) urls.add(getVfxUrl(id));
     for (const id of MINION_SPRITE_IDS) urls.add(getNpcSpriteUrl(id));
+    for (const id of ALL_ALLY_SPRITE_IDS) urls.add(getAllySpriteUrl(id));
+    urls.add(getMapMarkerUrl('map_token_wagon'));
+    urls.add(getPropSpriteUrl('prop_barricade'));
 
     // 실시간 표정 / 코믹 VFX 전환용 핵심 텍스처
     for (const face of ['face_hit_wince', 'face_star_hype', 'face_ko_xx']) {
@@ -221,6 +232,10 @@ export class PixiArenaRenderer {
     urls.add(getAvatarPartUrl('fx_anger_vein'));
     urls.add(getAvatarPartUrl('fx2_angry_steam'));
     urls.add(getAvatarPartUrl('fx_stun_stars'));
+    urls.add(getAvatarPartUrl('fx2_star_burst'));
+    urls.add(getAvatarPartUrl('fx_sweat_drops'));
+    urls.add(getAvatarPartUrl('fx_escaping_ghost'));
+    urls.add(getAvatarPartUrl('prop_cheek_bandage'));
 
     for (const u of simulator.units) {
       if (u.raceId) {
@@ -393,33 +408,94 @@ export class PixiArenaRenderer {
     root.y = unit.y;
     root.zIndex = unit.y;
 
+    // 보드게임 페이퍼 스탠디 발밑 원목/토큰 받침대 (종이 인형이 꽂혀 회전하지 않고 바닥에 고정)
+    let standeeBase: Graphics | undefined;
+    if (!unit.isObjective && !unit.isFlying) {
+      standeeBase = new Graphics();
+      const bw = unit.radius * (unit.isBoss ? 1.55 : unit.raceId ? 1.25 : 1.05);
+      const bh = unit.radius * (unit.isBoss ? 0.56 : unit.raceId ? 0.46 : 0.38);
+      const rimCol = unit.isAlly ? 0x3b2412 : 0x261414;
+      const topCol = unit.raceId
+        ? unit.accentColor
+        : unit.isAlly
+        ? 0x64748b
+        : unit.isBoss
+        ? 0xb45309
+        : 0x7f2929;
+      // 받침대 두께(원목 측면)
+      standeeBase.ellipse(0, 4, bw, bh).fill(rimCol).stroke({ color: 0x160d07, width: 1.6 });
+      // 받침대 상판
+      standeeBase.ellipse(0, 0, bw * 0.94, bh * 0.88).fill(topCol).stroke({ color: 0xfef3c7, width: unit.raceId || unit.isBoss ? 1.5 : 0.8, alpha: 0.75 });
+      // 종이 인형이 꽂히는 중앙 슬릿 홈
+      standeeBase.roundRect(-bw * 0.55, -1.5, bw * 1.1, 3, 1.5).fill({ color: 0x160d07, alpha: 0.7 });
+      root.addChild(standeeBase);
+    }
+
     const bodyGroup = new Container();
     let bodyGfx: Graphics | undefined;
     let enemySprite: Sprite | undefined;
+    let allyFxSprite: Sprite | undefined;
     let avatar: PixiAvatar | undefined;
     let defaultFaceId: string | undefined;
 
-    if (unit.raceId) {
-      // 아군 영웅: 2차 모듈형 SD 아바타 조립 (head + faces_default 포함)
-      const recipe = battleAppearance(unit);
-      defaultFaceId = recipe.faceId;
-
-      avatar = buildPixiAvatar(
-        recipe,
-        (partId) => this.texCache.get(getAvatarPartUrl(partId)),
-        useAvatarStudioStore.getState().globalAnchors
+    if (unit.isObjective) {
+      const objUrl =
+        unit.isObjective === 'wagon'
+          ? getMapMarkerUrl('map_token_wagon')
+          : getPropSpriteUrl('prop_barricade');
+      const objTex = this.texCache.get(objUrl);
+      if (objTex) {
+        enemySprite = new Sprite(objTex);
+        enemySprite.anchor.set(0.5, 0.9);
+        const targetH = unit.isObjective === 'wagon' ? 92 : 100;
+        enemySprite.scale.set(targetH / Math.max(1, objTex.height));
+        bodyGroup.addChild(enemySprite);
+      } else {
+        bodyGfx = new Graphics();
+        this.drawBeanBody(bodyGfx, unit, false);
+        bodyGroup.addChild(bodyGfx);
+      }
+    } else if (unit.raceId) {
+      const allyTex = this.texCache.get(
+        getAllySpriteUrl(
+          resolveAllySpriteId({
+            id: unit.mercenaryId ?? unit.guestId,
+            raceId: unit.raceId,
+            classId: unit.classId,
+          })
+        )
       );
-      avatar.container.scale.set((unit.radius * AVATAR_HEIGHT_PER_RADIUS) / AVATAR_CANVAS_SIZE);
 
-      const ring = new Graphics();
-      ring.ellipse(0, 2, unit.radius * 0.92, unit.radius * 0.4).stroke({ color: unit.accentColor, width: 2, alpha: 0.85 });
-      bodyGroup.addChild(ring);
-      bodyGroup.addChild(avatar.container);
+      if (allyTex) {
+        enemySprite = new Sprite(allyTex);
+        enemySprite.anchor.set(0.5, 0.91);
+        const targetSize = unit.radius * 3.95;
+        enemySprite.scale.set(targetSize / Math.max(allyTex.width, allyTex.height));
+        bodyGroup.addChild(enemySprite);
+
+        allyFxSprite = new Sprite();
+        allyFxSprite.anchor.set(0.5, 0.5);
+        allyFxSprite.y = -targetSize * 0.98;
+        allyFxSprite.visible = false;
+        root.addChild(allyFxSprite);
+      } else {
+        // 폴백: 2차 모듈형 SD 아바타 조립
+        const recipe = battleAppearance(unit);
+        defaultFaceId = recipe.faceId;
+
+        avatar = buildPixiAvatar(
+          recipe,
+          (partId) => this.texCache.get(getAvatarPartUrl(partId)),
+          useAvatarStudioStore.getState().globalAnchors
+        );
+        avatar.container.scale.set((unit.radius * AVATAR_HEIGHT_PER_RADIUS) / AVATAR_CANVAS_SIZE);
+        bodyGroup.addChild(avatar.container);
+      }
     } else if (unit.enemySpriteId && this.texCache.has(soldierUrl(unit.enemySpriteId))) {
       const tex = this.texCache.get(soldierUrl(unit.enemySpriteId))!;
       enemySprite = new Sprite(tex);
-      enemySprite.anchor.set(0.5, 0.9);
-      const targetSize = unit.radius * (unit.isBoss ? 3.5 : 3.2);
+      enemySprite.anchor.set(0.5, 0.91);
+      const targetSize = unit.radius * (unit.isBoss ? 3.6 : 3.35);
       enemySprite.scale.set(targetSize / Math.max(tex.width, tex.height));
       bodyGroup.addChild(enemySprite);
     } else {
@@ -434,11 +510,11 @@ export class PixiArenaRenderer {
     root.addChild(shieldGfx);
 
     const weaponPivot = new Container();
-    weaponPivot.x = unit.radius * 0.92;
-    weaponPivot.y = -unit.radius * 0.72;
+    weaponPivot.x = unit.radius * 0.96;
+    weaponPivot.y = -unit.radius * 1.15;
 
     const weaponGlowGfx = new Graphics();
-    weaponGlowGfx.circle(0, -10, 16).fill({ color: unit.weaponSkill?.vfxColor ?? 0xfef08a, alpha: 0.42 });
+    weaponGlowGfx.circle(0, -10, 18).fill({ color: unit.weaponSkill?.vfxColor ?? 0xfef08a, alpha: 0.48 });
     weaponGlowGfx.visible = false;
     weaponPivot.addChild(weaponGlowGfx);
 
@@ -447,21 +523,22 @@ export class PixiArenaRenderer {
     if (unit.raceId) {
       const wTex = unit.weaponSpriteKey ? this.texCache.get(getWeaponSpriteUrl(unit.weaponSpriteKey)) : undefined;
       if (wTex) {
-        // 45° 대각선 무기 스프라이트: anchor(0.28, 0.72) + -Math.PI/4 기본 보정
+        // 빈손 종이 인형 옆에 떠서 360° 휘두르는 다이컷 종이 무기 스프라이트
         weaponSprite = new Sprite(wTex);
         const grip = weaponGrip(unit.weaponSpriteKey);
         weaponSprite.anchor.set(grip.x, grip.y);
-        const targetW = (unit.weaponStyle === 'banner' ? 62 : 36) * unit.scale * 1.15;
+        const targetW = (unit.weaponStyle === 'banner' ? 70 : 48) * unit.scale;
         weaponSprite.scale.set(targetW / Math.max(wTex.width, wTex.height));
         weaponSprite.rotation = grip.rotation;
         weaponPivot.addChild(weaponSprite);
       } else {
         this.drawFloatingWeapon(weaponGfx, unit.weaponStyle, unit.weaponColor, unit.weaponGlowColor, unit.isAlly);
-        weaponGfx.scale.set(1.3 * unit.scale);
+        weaponGfx.scale.set(1.35 * unit.scale);
       }
     }
     weaponPivot.addChild(weaponGfx);
 
+    weaponPivot.visible = !unit.isObjective && Boolean(unit.raceId);
     bodyGroup.addChild(weaponPivot);
     root.addChild(bodyGroup);
     this.layerEntities.addChild(root);
@@ -471,7 +548,33 @@ export class PixiArenaRenderer {
     let enemyHpFill: Sprite | undefined;
     let enemyHpText: BitmapText | undefined;
 
-    if (unit.raceId) {
+    if (unit.isObjective) {
+      labelContainer = new Container();
+      const nameText = new Text({
+        text: unit.isObjective === 'wagon' ? '🐎 상단 마차' : '🏰 성문 바리케이드',
+        style: new TextStyle({
+          fontFamily: 'Pretendard, Malgun Gothic, sans-serif',
+          fontSize: 13,
+          fontWeight: '900',
+          fill: '#fef3c7',
+          stroke: { color: '#78350f', width: 4, join: 'round' },
+        }),
+        resolution: TEXT_RESOLUTION,
+      });
+      nameText.anchor.set(0.5, 0.5);
+      nameText.y = -16;
+      labelContainer.addChild(nameText);
+
+      const hpBg = new Graphics();
+      hpBg.roundRect(-35, -5, 70, 9, 3).fill({ color: 0x1c1917, alpha: 0.95 }).stroke({ color: 0xfbbf24, width: 1.5 });
+      labelContainer.addChild(hpBg);
+
+      hpBarFill = new Graphics();
+      hpBarFill.roundRect(-33.5, -3.5, 67, 6, 2).fill(0x22c55e);
+      labelContainer.addChild(hpBarFill);
+
+      this.labelLayer.addChild(labelContainer);
+    } else if (unit.raceId) {
       labelContainer = new Container();
       const nameText = new Text({
         text: unit.name,
@@ -533,13 +636,17 @@ export class PixiArenaRenderer {
 
     this.unitVisuals.set(unit.id, {
       root,
+      standeeBase,
       bodyGroup,
       bodyGfx,
       enemySprite,
+      allyFxSprite,
       avatar,
       defaultFaceId,
       currentFaceId: defaultFaceId,
       fxUntil: 0,
+      flipScale: unit.facing >= 0 ? 1 : -1,
+      fxPop: 0,
       shieldGfx,
       weaponPivot,
       weaponSprite,
@@ -656,13 +763,27 @@ export class PixiArenaRenderer {
       }
 
       if (u.state === 'dead' && u.raceId) {
-        // 쓰러진 용병은 그 자리에 누워 있어 누가 어디서 죽었는지 남는다
+        // 쓰러진 종이 스탠디가 받침대에서 옆으로 납작하게 넘어져 누가 어디서 쓰러졌는지 남는다
         vis.root.position.set(u.x, u.y);
-        vis.root.rotation = -Math.PI / 2;
-        vis.root.alpha = 0.75;
+        vis.bodyGroup.rotation = -Math.PI / 2;
+        vis.bodyGroup.y = -4;
+        vis.root.alpha = 0.78;
         vis.root.zIndex = u.y - 40;
+        if (vis.standeeBase) vis.standeeBase.alpha = 0.5;
         vis.weaponPivot.visible = false;
         vis.avatar?.setFx(undefined);
+        if (vis.allyFxSprite) {
+          const ghostTex = this.texCache.get(getAvatarPartUrl('fx_escaping_ghost'));
+          if (ghostTex) {
+            vis.allyFxSprite.texture = ghostTex;
+            vis.allyFxSprite.scale.set(28 / Math.max(1, ghostTex.width));
+            vis.allyFxSprite.y = -32 + Math.sin(now * 0.005 + i) * 4;
+            vis.allyFxSprite.visible = true;
+          } else {
+            vis.allyFxSprite.visible = false;
+          }
+        }
+        if (vis.enemySprite && !vis.avatar) vis.enemySprite.tint = 0x9ca3af;
         if (vis.currentFaceId !== 'face_ko_xx') {
           vis.avatar?.setFace('face_ko_xx');
           vis.currentFaceId = 'face_ko_xx';
@@ -703,23 +824,55 @@ export class PixiArenaRenderer {
       vis.shadow.y = u.y + 4;
       vis.shadow.scale.set(Math.max(0.5, 1 - u.z * 0.006));
 
+      // 3D 종이 뒤집기(Paper Flip): 방향이 바뀔 때 +1 -> 0 -> -1 로 촥! 뒤집히는 연출
+      const targetFlip = u.facing >= 0 ? 1 : -1;
+      if (!u.isObjective && vis.flipScale !== targetFlip) {
+        const flipStep = frameDt * 15;
+        if (Math.abs(targetFlip - vis.flipScale) <= flipStep) {
+          vis.flipScale = targetFlip;
+        } else {
+          vis.flipScale += Math.sign(targetFlip - vis.flipScale) * flipStep;
+        }
+      }
+      const absFlip = u.isObjective ? 1 : Math.abs(vis.flipScale);
+      const signedFlip = u.isObjective
+        ? 1
+        : (vis.flipScale >= 0 ? 1 : -1) * Math.max(0.06, absFlip);
+      const isFlipEdge = !u.isObjective && absFlip < 0.45;
+      const flipHop = isFlipEdge ? Math.sin((1 - absFlip / 0.45) * Math.PI) * 6 : 0;
+
+      // 이동·대기 중 종이 인형 특유의 통통 흔들림(워블)
+      const moveBob =
+        !u.isObjective && u.state === 'move' ? Math.abs(Math.sin(now * 0.014 + i * 1.3)) * 5 : 0;
+      const walkTilt =
+        !u.isObjective && u.state === 'move' ? Math.sin(now * 0.014 + i * 1.3) * 0.07 : 0;
+
       vis.root.x = u.x;
       vis.root.y = u.y - u.z;
       vis.root.zIndex = u.y;
-      vis.bodyGroup.scale.set(u.facing * u.squashX, u.squashY);
-      // 무기 그림이 없는 적은 몸을 앞으로 내지르고, 맞으면 뒤로 움찔한다
-      const recoil = u.hitFlashTimer > 0 ? -4 : 0;
-      vis.bodyGroup.x = u.facing * ((u.raceId ? 0 : u.weaponThrust * 0.9) + recoil);
-      if (!u.raceId) vis.bodyGroup.rotation = u.facing * u.weaponThrust * 0.018;
+      vis.bodyGroup.scale.set(signedFlip * u.squashX, u.squashY);
+      vis.bodyGroup.y = -(flipHop + moveBob);
+
+      // 종이 인형 공격 기울기 + 피격 움찔
+      const recoil = u.hitFlashTimer > 0 ? -4.5 : 0;
+      const lunge = u.isObjective ? 0 : u.raceId ? u.weaponThrust * 0.45 : u.weaponThrust * 0.95;
+      vis.bodyGroup.x = u.facing * (lunge + recoil);
+      if (!u.isObjective) {
+        const attackLean = u.raceId
+          ? u.weaponSwingAngle * 0.085 + u.facing * u.weaponThrust * 0.012
+          : u.facing * u.weaponThrust * 0.022;
+        vis.bodyGroup.rotation = walkTilt + attackLean;
+      }
 
       vis.shieldGfx.visible = u.shieldHp > 0;
       vis.weaponGlowGfx.visible = u.weaponGlowActive;
 
       const isFlash = u.hitFlashTimer > 0;
+      const paperTint = isFlash ? 0xff8f7a : isFlipEdge ? 0xe9d8b5 : 0xffffff;
+      if (vis.enemySprite && vis.enemySprite.tint !== paperTint) {
+        vis.enemySprite.tint = paperTint;
+      }
       if (isFlash !== vis.lastHitFlash) {
-        if (vis.enemySprite) {
-          vis.enemySprite.tint = isFlash ? 0xff8f7a : 0xffffff;
-        }
         if (vis.avatar) vis.avatar.container.tint = isFlash ? 0xffa08c : 0xffffff;
         if (vis.bodyGfx) {
           this.drawBeanBody(vis.bodyGfx, u, isFlash);
@@ -727,7 +880,7 @@ export class PixiArenaRenderer {
         vis.lastHitFlash = isFlash;
       }
 
-      // 아군 실시간 표정 (기본 faces_default <-> 전투 faces)
+      // 아군 실시간 표정 (모듈 폴백 시)
       if (vis.avatar && vis.defaultFaceId) {
         const hpRatio = u.hp / Math.max(1, u.maxHp);
         const desiredFace =
@@ -745,34 +898,59 @@ export class PixiArenaRenderer {
         }
       }
 
-      // 만화 효과: 밀려나거나 무기 스킬을 쓸 때만 머리 위에 잠깐 띄운다
-      if (vis.avatar) {
+      // 만화 종이 스티커 효과: 상호작용·피격·스킬·원한 발동 시에만 머리 위에 찰싹! 팝인
+      if (vis.avatar || vis.allyFxSprite) {
+        const hpRatio = u.hp / Math.max(1, u.maxHp);
         const trigger =
-          u.knockbackTimer > 0 ? 'fx_stun_stars' : u.state === 'skill' ? 'fx2_angry_steam' : undefined;
-        if (trigger) vis.fxUntil = now + 700;
+          u.knockbackTimer > 0
+            ? 'fx_stun_stars'
+            : u.state === 'skill'
+            ? 'fx2_star_burst'
+            : isFlash && hpRatio < 0.45
+            ? 'prop_cheek_bandage'
+            : u.grudgeFaction && u.state === 'strike'
+            ? 'fx_anger_vein'
+            : undefined;
+        if (trigger) vis.fxUntil = now + 720;
         const desiredFx = trigger ?? (now < vis.fxUntil ? vis.currentFxId : undefined);
         if (vis.currentFxId !== desiredFx) {
-          vis.avatar.setFx(desiredFx);
+          vis.avatar?.setFx(desiredFx);
+          if (vis.allyFxSprite) {
+            const fxTex = desiredFx ? this.texCache.get(getAvatarPartUrl(desiredFx)) : undefined;
+            if (fxTex) {
+              vis.allyFxSprite.texture = fxTex;
+              vis.fxPop = 1.0;
+              vis.allyFxSprite.visible = true;
+            } else {
+              vis.allyFxSprite.visible = false;
+            }
+          }
           vis.currentFxId = desiredFx;
+        }
+        if (vis.allyFxSprite && vis.allyFxSprite.visible && vis.allyFxSprite.texture) {
+          vis.fxPop = Math.max(0, vis.fxPop - frameDt * 5.5);
+          const popScale = 1 + Math.sin(vis.fxPop * Math.PI) * 0.45;
+          vis.allyFxSprite.scale.set((36 / Math.max(1, vis.allyFxSprite.texture.width)) * popScale);
         }
       }
 
       if (u.weaponOrbitRadius > 0) {
         vis.weaponPivot.x = Math.cos(u.weaponOrbitAngle) * u.weaponOrbitRadius;
-        vis.weaponPivot.y = -u.radius * 0.8 + Math.sin(u.weaponOrbitAngle) * u.weaponOrbitRadius * 0.65;
+        vis.weaponPivot.y = -u.radius * 1.05 + Math.sin(u.weaponOrbitAngle) * u.weaponOrbitRadius * 0.65;
         vis.weaponPivot.rotation = u.weaponOrbitAngle + Math.PI * 0.5;
       } else {
-        vis.weaponPivot.x = u.radius * 0.92 + u.weaponThrust + u.weaponOffsetX;
-        vis.weaponPivot.y = -u.radius * 0.72 + u.weaponOffsetY;
-        vis.weaponPivot.rotation = u.weaponSwingAngle * u.facing * (vis.weaponSprite ? weaponGrip(u.weaponSpriteKey).swing : 1);
+        vis.weaponPivot.x = u.radius * 0.96 + u.weaponThrust + u.weaponOffsetX;
+        vis.weaponPivot.y = -u.radius * 1.15 + u.weaponOffsetY;
+        vis.weaponPivot.rotation =
+          u.weaponSwingAngle * u.facing * (vis.weaponSprite ? weaponGrip(u.weaponSpriteKey).swing : 1);
       }
       if (vis.avatar) this.poseArms(vis.avatar, vis.weaponPivot);
 
       if (vis.labelContainer) {
         vis.labelContainer.visible = true;
         vis.labelContainer.x = u.x;
-        if (u.raceId) vis.labelContainer.scale.set(this.textScale());
-        vis.labelContainer.y = u.y - u.z - u.radius * (u.raceId ? 3.45 : 3.5);
+        if (u.raceId || u.isObjective) vis.labelContainer.scale.set(this.textScale());
+        vis.labelContainer.y = u.y - u.z - (u.isObjective ? 96 : u.radius * (u.raceId ? 3.45 : 3.5));
         if (u.hp !== vis.lastHp) {
           if (detailed && u.hp < vis.lastHp && now - vis.lastSparkAt > 110) {
             vis.lastSparkAt = now;
@@ -784,9 +962,17 @@ export class PixiArenaRenderer {
           vis.lastHp = u.hp;
           const hpRatio = Math.max(0, Math.min(1, u.hp / u.maxHp));
           if (vis.hpBarFill) {
-            const barColor = !u.isAlly ? 0xe11d48 : hpRatio > 0.5 ? 0x22c55e : hpRatio > 0.25 ? 0xf59e0b : 0xef4444;
+            const barColor = !u.isAlly
+              ? 0xe11d48
+              : u.isObjective
+              ? hpRatio > 0.5 ? 0x10b981 : hpRatio > 0.25 ? 0xfbbf24 : 0xef4444
+              : hpRatio > 0.5 ? 0x22c55e : hpRatio > 0.25 ? 0xf59e0b : 0xef4444;
             vis.hpBarFill.clear();
-            vis.hpBarFill.roundRect(-23.5, -2.5, Math.max(1, 47 * hpRatio), 4, 2).fill(barColor);
+            if (u.isObjective) {
+              vis.hpBarFill.roundRect(-33.5, -3.5, Math.max(1, 67 * hpRatio), 6, 2).fill(barColor);
+            } else {
+              vis.hpBarFill.roundRect(-23.5, -2.5, Math.max(1, 47 * hpRatio), 4, 2).fill(barColor);
+            }
           }
           if (vis.enemyHpFill && vis.enemyHpText) {
             vis.enemyHpFill.width = Math.max(1, (u.isBoss ? 72 : 34) * hpRatio);
@@ -1081,14 +1267,25 @@ export class PixiArenaRenderer {
           this.calloutLayer!.addChild(item);
         }
         item.text = data.text;
-        item.style.fill = data.color;
+        item.style.fill = data.kind === 'bark' ? '#fffbeb' : data.color;
+        item.style.fontSize = data.kind === 'bark' ? 14 : 20;
+        item.style.stroke = data.kind === 'bark'
+          ? { color: '#1c1108', width: 5, join: 'round' }
+          : { color: '#22140a', width: 5, join: 'round' };
         item.visible = true;
         this.calloutTexts.set(data.id, item);
       }
       const age = 1 - data.life / data.maxLife;
       // 처음에 크게 튀어나왔다가 제 크기로 돌아온다
       const pop = 1 + Math.max(0, 1 - age * 7) * 0.5;
-      const size = data.kind === 'damage' ? (data.isCrit ? 1.15 : 0.78) : data.kind === 'skill' ? 0.95 : 0.9;
+      const size =
+        data.kind === 'damage'
+          ? data.isCrit ? 1.15 : 0.78
+          : data.kind === 'bark'
+          ? 1.15
+          : data.kind === 'skill'
+          ? 0.95
+          : 0.9;
       item.position.set(data.x, data.y);
       item.alpha = Math.min(1, (data.life / data.maxLife) * 2.2);
       item.scale.set(base * size * pop);

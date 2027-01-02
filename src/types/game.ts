@@ -255,10 +255,149 @@ export type RewardTheme = 'weapon' | 'trait' | 'recruit';
 /** 이긴 뒤 셋 중 하나를 고르는 보상 */
 export type RewardOption =
   | { kind: 'weapon'; weaponId: string }
-  | { kind: 'trait'; mercId: string; perk: PerkId }
-  | { kind: 'recruit'; scoutId: string; perk: PerkId }
-  | { kind: 'feast' }
-  | { kind: 'purse' };
+  | { kind: 'trait'; mercId: string; perk: PerkId; nextLevel?: number; isUpgrade?: boolean }
+  | { kind: 'recruit'; scoutId: string; cost: number; perk?: PerkId }
+  | { kind: 'medkit'; mercId?: string; healInjury: number }
+  | { kind: 'drill'; mercId?: string; expGain: number }
+  | { kind: 'feast'; relief: number }
+  | { kind: 'purse'; amount: number };
+
+export type FatigueTierId = 'fresh' | 'tired' | 'exhausted' | 'critical';
+
+/** 이번 턴 휴가·외주·치료·휴양·특훈 등으로 일반 의뢰 출격이 불가한 사유 */
+/** 이번 턴 휴가·외주·치료·휴양·특훈 등으로 일반 의뢰 출격이 불가한 사유 */
+export type MercUnavailableReason = 'leave' | 'errand' | 'medical' | 'rest' | 'drill';
+
+export type RaidFrontId = 'gate' | 'citadel' | 'flank';
+
+/** 전투 전리품·장물 아이템 (상점/암시장에서 매각) */
+export interface LootItem {
+  id: string;
+  catalogId: string;
+  name: string;
+  iconId: string;
+  baseValue: number;
+  rarity: 'common' | 'rare' | 'contraband';
+  sourceTitle: string;
+}
+
+export type ShopOfferKind =
+  | 'consumable_heal'
+  | 'consumable_rest'
+  | 'consumable_clue'
+  | 'consumable_reconcile'
+  | 'weapon';
+
+export type ConsumableKind = Exclude<ShopOfferKind, 'weapon'>;
+
+/** 상점에서 구매해 길드 본부에서 드래그/선택해 쓰는 보급품 아이템 */
+export interface ConsumableItem {
+  id: string;
+  kind: ConsumableKind;
+  name: string;
+  desc: string;
+  iconId: string;
+  boughtTurn: number;
+}
+
+/** 의뢰 전투 목표 유형 (섬멸 / 상단 마차 호위 / 성문 방어) */
+export type ContractObjective = 'annihilate' | 'escort' | 'defend_gate';
+
+export interface ShopOffer {
+  id: string;
+  kind: ShopOfferKind;
+  name: string;
+  desc: string;
+  iconId?: string;
+  weaponId?: string;
+  price: number;
+  sold: boolean;
+  blackmarketOnly?: boolean;
+}
+
+/** 현재 발효 중인 대륙 사건들의 합산 게임 효과 배율 */
+export interface WorldEventModifiers {
+  goldRewardMult: number;
+  renownMult: number;
+  fatigueMult: number;
+  careCostMult: number;
+  lootSellMult: number;
+  mercSaleMult: number;
+  enemyPowerMult: number;
+  activeLabels: string[];
+}
+
+export interface RaidFrontOutcome {
+  frontId: RaidFrontId;
+  title: string;
+  victory: boolean;
+  partyIds: string[];
+  survivorIds: string[];
+  casualties: FallenMercenary[];
+  enemiesKilled: number;
+  enemiesTotal: number;
+  mvpName: string;
+}
+
+export interface ActiveRaidState {
+  stageNumber: number;
+  title: string;
+  /** 전선별 배정 용병 ID (gate: 성문 돌파조, flank: 측면 기습조, citadel: 요새 본진) */
+  assignments: Record<RaidFrontId, string[]>;
+  /** 실행할 전선 순서 (보통 gate -> flank -> citadel, 배정된 전선만 포함) */
+  queue: RaidFrontId[];
+  /** 현재 진행 중이거나 방금 끝낸 queue 인덱스 */
+  currentIndex: number;
+  /** 완료된 전선 결과들 */
+  outcomes: RaidFrontOutcome[];
+  /** true이면 전선 간 중간 브리핑 화면을 띄우고 다음 전선 투입을 대기 */
+  awaitingNext: boolean;
+  /** 양익(gate/flank) 승리로 확보한 본진 적 전력 약화 % */
+  citadelDebuffPct: number;
+}
+
+/** 개발자 모드 검증용: 직전 전투의 실제 조건과 결과 스냅샷 */
+export interface BattleAuditSnapshot {
+  expeditionTitle: string;
+  contract: Contract;
+  party: Mercenary[];
+  relationships: Relationship[];
+  staffBuffs: StaffBuffSummary;
+  battleSeed: number;
+  forecastWinRateShown: number | null;
+  victory: boolean;
+  endReason: string;
+  fallenCount: number;
+}
+
+export type GuildCareActionId = 'emergency_heal' | 'banquet_rest' | 'intensive_drill';
+
+export type PetitionKind =
+  | 'medical_claim'
+  | 'leave_request'
+  | 'gear_budget'
+  | 'patron_errand'
+  | 'scout_referral'
+  | 'guild_banquet'
+  | 'intel_tip';
+
+export interface GuildPetition {
+  id: string;
+  turn: number;
+  kind: PetitionKind;
+  title: string;
+  requesterName: string;
+  mercId?: string;
+  scoutId?: string;
+  summary: string;
+  approveLabel: string;
+  approveEffect: string;
+  rejectLabel: string;
+  rejectEffect: string;
+  goldCost: number;
+  goldGain?: number;
+  status: 'pending' | 'approved' | 'rejected';
+}
 
 export interface WeaponSkillDef {
   id: string;
@@ -353,8 +492,10 @@ export interface Mercenary {
   level: number;
   exp: number;
   weaponId: string;
-  /** 보상으로 배운 특성 */
+  /** 보상으로 배운 특성 목록 */
   perks?: PerkId[];
+  /** 보상으로 배운 특성별 레벨 (1~10) */
+  perkLevels?: Partial<Record<PerkId, number>>;
   fatigue: number; // 0 ~ 100
   injury: number; // 0 ~ 100 (부상도)
   personality: MercenaryPersonality;
@@ -364,6 +505,8 @@ export interface Mercenary {
   facilityPinned?: boolean;
   staffRole: StaffRole | null;
   expeditionId: string | null;
+  /** 이번 턴 휴가/외주/요양/특훈 등으로 출격할 수 없는 상태 (다음 턴 자동 해제) */
+  unavailableReason?: MercUnavailableReason | null;
   kills: number;
   battles: number;
   grudges: EnemyGrudge[];
@@ -394,6 +537,8 @@ export interface Contract {
   enemyCount: number;
   /** 이 의뢰의 기준 전력. 적과 아군 병사의 수치가 모두 여기에 비례한다 */
   enemyPowerPerUnit: number;
+  /** 적 부대에만 곱하는 약화/강화 배율 (총력 출격 양익 승리 약화용) */
+  enemyPowerMult?: number;
   enemies: ForceGroup[];
   /** 먼저 와서 싸우고 있는 부대 */
   allies: ForceGroup[];
@@ -406,13 +551,32 @@ export interface Contract {
   rewardTheme?: RewardTheme;
   /** 이 턴이 지나면 게시판에서 사라진다 */
   expiresTurn?: number;
-  kind?: 'normal' | 'midboss' | 'stageboss';
+  kind?: 'normal' | 'midboss' | 'stageboss' | 'invasion';
+  /** 특수 전투 목표 (미지정 시 annihilate) */
+  objective?: ContractObjective;
+  /** 호위/방어 목표 제한/유지 시간(초) */
+  objectiveDurationSec?: number;
+  /** 침공 미션 기한 내 미수행 시 발동하는 페널티 */
+  invasionPenalty?: InvasionPenalty;
+}
+
+/** 중반부 침공 의뢰 미수행(만료) 시 발생하는 길드 리스크 */
+export interface InvasionPenalty {
+  summary: string;
+  goldLoss?: number;
+  renownLoss?: number;
+  fatigueAll?: number;
+  injuryRandom?: number;
+  clueLoss?: number;
+  loseLootCount?: number;
 }
 
 export interface Expedition {
   id: string;
   contract: Contract;
   partyIds: string[];
+  /** 피로 90+ 용병을 길드장 권한으로 강행 출격시킨 ID 목록 */
+  forcedMarchIds?: string[];
   /** arrived: 출격해 전투를 앞둠, returning: 이번 턴 전투를 마치고 쉬는 중 */
   phase: 'arrived' | 'returning';
   victory?: boolean;
@@ -422,6 +586,10 @@ export interface Expedition {
   /** 출격할 때 정해지는 전투 시드. 다시 보거나 새로 고쳐도 결과가 바뀌지 않는다 */
   battleSeed: number;
   sealKind?: ReadinessSealKind;
+  /** 출격 당시 계산된 예측 승률 (개발자 검증 로그용) */
+  forecastWinRateShown?: number | null;
+  /** 총력 출격(3전선 보스 공략전) 소속 전선 ID */
+  raidFrontId?: RaidFrontId;
 }
 
 export interface StaffSlotState {
@@ -503,10 +671,10 @@ export interface UpcomingWorldEvent {
   iconKind: 'plague' | 'war' | 'blizzard' | 'festival' | 'monster';
 }
 
-/** 사망하거나 은퇴해 길드를 떠난 용병 기록 */
+/** 사망·은퇴·계약 해지·이적 매각으로 길드를 떠난 용병 기록 */
 export interface FallenMercenary {
   merc: Mercenary;
-  fate: 'dead' | 'retired';
+  fate: 'dead' | 'retired' | 'dismissed' | 'sold';
   turn: number;
   cause: string;
 }

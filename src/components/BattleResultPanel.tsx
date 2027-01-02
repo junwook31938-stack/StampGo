@@ -5,6 +5,8 @@ import type { Mercenary } from '../types/game';
 
 const END_TEXT: Record<BattleEndReason, string> = {
   cleared: '적을 모두 쓰러뜨렸습니다.',
+  objective_complete: '특수 목표 달성!',
+  objective_failed: '호위/방어 목표 실패',
   retreated: '부대가 무너져 남은 인원이 철수했습니다.',
   wiped: '출격한 용병이 모두 쓰러졌습니다.',
   timeout: '제한 시간 90초 안에 적을 모두 쓰러뜨리지 못했습니다.',

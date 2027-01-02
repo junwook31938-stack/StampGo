@@ -45,6 +45,10 @@ export function getEnemySpriteUrl(enemyId: string): string {
   return joinAsset(`sprites/enemies/${enemyId}.png`);
 }
 
+export function getAllySpriteUrl(allyId: string): string {
+  return joinAsset(`sprites/allies/${allyId}.png`);
+}
+
 export function getPropSpriteUrl(propId: string): string {
   return joinAsset(`sprites/props/${propId}.png`);
 }

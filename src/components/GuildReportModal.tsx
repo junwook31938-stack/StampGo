@@ -2,10 +2,17 @@ import { Coins, Crown } from 'lucide-react';
 import { guestById, hireCostOf } from '../rules/guests';
 import { STAGE_1 } from '../rules/stage';
 import { useGameStore } from '../store/useGameStore';
-import type { Mercenary } from '../types/game';
+import type { LootItem, Mercenary } from '../types/game';
+import { getItemIconUrl } from '../utils/assetUrls';
 import { CharacterAvatar } from './CharacterAvatar';
 import { LeaverCard } from './LeaverCard';
 import { RewardPicker } from './RewardPicker';
+
+const LOOT_RARITY_STYLE: Record<LootItem['rarity'], { label: string; badge: string }> = {
+  common: { label: '일반', badge: 'bg-stone-200 text-stone-800 border-stone-400' },
+  rare: { label: '희귀', badge: 'bg-amber-200 text-amber-950 border-amber-600' },
+  contraband: { label: '밀수품', badge: 'bg-purple-200 text-purple-950 border-purple-600' },
+};
 
 /**
  * 확인하기 전까지 떠 있는 소식창.
@@ -42,11 +49,11 @@ export function GuildReportModal() {
       <div
         role="dialog"
         aria-modal="true"
-        className="parchment-board max-h-[92dvh] w-full max-w-3xl overflow-y-auto rounded-2xl border-[3px] border-[#8c6b3d] p-5 text-[#22140a] shadow-2xl"
+        className="parchment-board max-h-[92dvh] w-full max-w-4xl overflow-y-auto rounded-2xl border-[3px] border-[#8c6b3d] p-6 text-[#22140a] shadow-2xl"
       >
         {settled ? (
           <>
-            <div className="text-xs font-black text-[#6b4d2a]">{settled.contract.client}에서 온 답장</div>
+            <div className="text-sm font-black text-[#6b4d2a]">{settled.contract.client}에서 온 답장</div>
             <h2 className={`text-2xl font-black ${won ? '' : 'text-rose-800'}`}>
               {settled.expeditionTitle} {won ? '완료' : '실패'}
             </h2>
@@ -69,19 +76,52 @@ export function GuildReportModal() {
               </span>
             </div>
             {won && (
-              <p className="mt-1 text-xs font-bold text-stone-700">
+              <p className="mt-1 text-sm font-bold text-stone-700">
                 병사 {settled.result.soldiersTotal}명 중 {settled.result.soldiersAlive}명 생존 (+{settled.soldierGold}G)
                 {settled.bountyGold > 0 && `, 현상금 +${settled.bountyGold}G`}
               </p>
             )}
             {others.length > 0 && (
-              <p className="mt-1 text-xs font-bold text-stone-700">다른 용병: {others.join(', ')}</p>
+              <p className="mt-1 text-sm font-bold text-stone-700">다른 용병: {others.join(', ')}</p>
             )}
             {joiners.length > 0 && (
               <p className="mt-2 rounded-lg border-2 border-emerald-700 bg-emerald-50 px-3 py-2 text-sm font-black text-emerald-900">
                 함께 싸운 {joiners.map((g) => `${g.epithet} ${g.name}`).join(', ')}, 우리 길드에 관심을 보입니다. 영입 시장에서
                 {` ${hireCostOf(joiners[0].id)}G`}에 데려올 수 있습니다.
               </p>
+            )}
+            {won && settled.droppedLoot && settled.droppedLoot.length > 0 && (
+              <section className="mt-4">
+                <h3 className="mb-2 text-sm font-black text-[#4d351d]">
+                  🎒 획득한 전리품 · 장물 (상점에서 매각 가능)
+                </h3>
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
+                  {settled.droppedLoot.map((item) => {
+                    const rarity = LOOT_RARITY_STYLE[item.rarity];
+                    return (
+                      <div
+                        key={item.id}
+                        className="parchment-card flex items-center gap-2.5 rounded-xl border border-[#8c6b3d] p-2.5 text-sm"
+                      >
+                        <img
+                          src={getItemIconUrl(item.iconId)}
+                          alt={item.name}
+                          className="h-10 w-10 shrink-0 rounded-lg border border-[#a98a5b] bg-[#f7ecd5] object-contain p-1"
+                        />
+                        <div className="min-w-0 flex-1">
+                          <div className="truncate font-black text-[#22140a]">{item.name}</div>
+                          <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs font-bold">
+                            <span className={`rounded border px-1.5 py-0.5 font-black ${rarity.badge}`}>
+                              {rarity.label}
+                            </span>
+                            <span className="font-mono text-amber-900">시세 {item.baseValue}G</span>
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </section>
             )}
           </>
         ) : (
@@ -106,23 +146,23 @@ export function GuildReportModal() {
         {settled && survivors.length > 0 && (
           <section className="mt-4">
             <h3 className="mb-2 text-sm font-black text-[#4d351d]">돌아온 용병 {survivors.length}명</h3>
-            <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+            <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
               {survivors.map((m) => (
-                <div key={m.id} className="parchment-card flex items-center gap-2 rounded-xl p-2 text-xs">
+                <div key={m.id} className="parchment-card flex items-center gap-2.5 rounded-xl p-2.5 text-sm">
                   <CharacterAvatar merc={m} size="sm" shape="circle" />
                   <div className="font-bold">
                     <div className="font-black">
                       {m.name} Lv.{m.level}
                     </div>
-                    <div>피로 {m.fatigue}</div>
-                    <div className={m.injury >= 40 ? 'font-black text-rose-700' : ''}>
+                    <div className="text-xs">피로 {m.fatigue}</div>
+                    <div className={`text-xs ${m.injury >= 40 ? 'font-black text-rose-700' : ''}`}>
                       부상 {m.injury}/{STAGE_1.retireInjury}
                     </div>
                   </div>
                 </div>
               ))}
             </div>
-            <p className="mt-2 text-xs font-bold text-stone-700">
+            <p className="mt-2 text-sm font-bold text-stone-700">
               이번 턴은 쉬고, 다음 턴부터 다시 출격할 수 있습니다.
             </p>
           </section>

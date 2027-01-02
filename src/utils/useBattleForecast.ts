@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { forecastBattle, type BattleForecast } from '../engine/battleSetup';
+import { forecastBattleDetailed, type BattleForecast } from '../engine/battleSetup';
 import type {
   Contract,
   Mercenary,
@@ -18,9 +18,13 @@ export function useBattleForecast(
   party: Mercenary[],
   contract: Contract,
   relationships: Relationship[],
-  buffs: StaffBuffSummary
+  buffs: StaffBuffSummary,
+  options?: { revealHidden?: boolean; extraEnemyMult?: number }
 ): BattleForecast | null {
   const [forecast, setForecast] = useState<BattleForecast | null>(null);
+  // 호출하는 쪽이 매번 새 객체를 넘겨도 다시 계산하지 않도록 값만 꺼내 쓴다
+  const revealHidden = options?.revealHidden ?? false;
+  const extraEnemyMult = options?.extraEnemyMult ?? 1;
 
   useEffect(() => {
     setForecast(null);
@@ -29,9 +33,17 @@ export function useBattleForecast(
     let wins = 0;
     let deaths = 0;
     let timer = window.setTimeout(function chunk() {
-      const part = forecastBattle(party, contract, relationships, buffs, RUNS_PER_CHUNK);
+      const part = forecastBattleDetailed(
+        party,
+        contract,
+        relationships,
+        buffs,
+        RUNS_PER_CHUNK,
+        revealHidden,
+        extraEnemyMult
+      );
       runs += part.runs;
-      wins += (part.winRate / 100) * part.runs;
+      wins += part.wins;
       deaths += part.avgDeaths * part.runs;
       if (runs < TOTAL_RUNS) {
         timer = window.setTimeout(chunk, 0);
@@ -40,7 +52,7 @@ export function useBattleForecast(
       setForecast({ runs, winRate: Math.round((wins / runs) * 100), avgDeaths: deaths / runs });
     }, 180);
     return () => window.clearTimeout(timer);
-  }, [party, contract, relationships, buffs]);
+  }, [party, contract, relationships, buffs, revealHidden, extraEnemyMult]);
 
   return forecast;
 }

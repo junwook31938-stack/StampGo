@@ -8,12 +8,14 @@ import {
   TextStyle,
   Texture,
 } from 'pixi.js';
+import { ALL_ALLY_SPRITE_IDS, resolveAllySpriteId } from '../data/allySprites';
 import { AVATAR_CANVAS_SIZE } from '../data/avatarAnchors';
-import { GUILD_ROOM_META } from '../data/guildRooms';
+import { GUILD_ROOM_META, getRoomCapacity } from '../data/guildRooms';
+import { WEAPONS } from '../data/weapons';
 import { useAvatarStudioStore } from '../store/useAvatarStudioStore';
-import { FACILITY_CAPACITIES } from '../rules/guildRooms';
 import type { GuildRoomState, Mercenary, Relationship } from '../types/game';
 import {
+  getAllySpriteUrl,
   getAvatarPartUrl,
   getGuildPropUrl,
   getGuildRoomUrl,
@@ -57,7 +59,14 @@ interface MercActor {
   mercId: string;
   root: Container;
   body: Container;
-  avatar: PixiAvatar;
+  paperSprite?: Sprite;
+  weaponSprite?: Sprite;
+  weaponKey?: string;
+  avatar?: PixiAvatar;
+  /** 3D 종이 뒤집기(Paper Flip)용 목표 방향과 현재 X 배율 */
+  targetFacing: number;
+  flipScale: number;
+  baseScale: number;
   currentRoomId: string;
   targetRoomId: string;
   x: number;
@@ -125,6 +134,8 @@ export class GuildSceneRenderer {
   private draggingActorStartY = 0;
   private hoveredRoomId: string | null = null;
   private hoverHighlight: Graphics | null = null;
+  private hoveredActorId: string | null = null;
+  private actorHighlight: Graphics | null = null;
   private rafId = 0;
   private lastTime = 0;
 
@@ -208,6 +219,110 @@ export class GuildSceneRenderer {
   public setHighlightRoom(roomId: string | null): void {
     this.hoveredRoomId = roomId;
     this.redrawHighlight();
+  }
+
+  public setHighlightActor(mercId: string | null): void {
+    this.hoveredActorId = mercId;
+    this.redrawActorHighlight();
+  }
+
+  private redrawActorHighlight(): void {
+    if (!this.actorHighlight) return;
+    this.actorHighlight.clear();
+    if (!this.hoveredActorId) return;
+    const actor = this.actors.get(this.hoveredActorId);
+    if (!actor) return;
+    this.actorHighlight
+      .ellipse(actor.x, actor.y - 54, 48, 66)
+      .fill({ color: 0x34d399, alpha: 0.2 })
+      .stroke({ color: 0xfde047, width: 5, alpha: 0.95 });
+    this.actorHighlight
+      .ellipse(actor.x, actor.y + 4, 42, 14)
+      .fill({ color: 0x10b981, alpha: 0.28 })
+      .stroke({ color: 0x6ee7b7, width: 3, alpha: 0.95 });
+  }
+
+  public playItemUseFx(
+    mercId: string,
+    kind: 'consumable_heal' | 'consumable_rest' | 'consumable_clue' | 'consumable_reconcile'
+  ): void {
+    if (!this.fxLayer) return;
+    const actor = this.actors.get(mercId);
+    if (!actor) return;
+
+    const fxKey =
+      kind === 'consumable_rest'
+        ? 'fx2_beer_mug'
+        : kind === 'consumable_reconcile'
+        ? 'fx_hearts'
+        : 'fx2_star_burst';
+    const startX = actor.x;
+    const startY = actor.y - 90;
+
+    const spawnFallback = () => {
+      if (this.destroyed || !this.fxLayer) return;
+      const g = new Graphics();
+      const color =
+        kind === 'consumable_heal'
+          ? 0x34d399
+          : kind === 'consumable_rest'
+          ? 0xfbbf24
+          : kind === 'consumable_reconcile'
+          ? 0xf472b6
+          : 0x60a5fa;
+      g.circle(0, 0, 22).fill({ color, alpha: 0.85 }).stroke({ color: 0xffffff, width: 3 });
+      g.position.set(startX, startY);
+      this.fxLayer.addChild(g);
+
+      let elapsed = 0;
+      const duration = 0.9;
+      const tick = () => {
+        if (this.destroyed || !g.parent) return;
+        elapsed += 0.016;
+        const p = Math.min(1, elapsed / duration);
+        g.y = startY - p * 54;
+        g.scale.set(0.85 + p * 0.45);
+        g.alpha = 1 - p;
+        if (p < 1) requestAnimationFrame(tick);
+        else g.destroy();
+      };
+      requestAnimationFrame(tick);
+    };
+
+    const spawnSprite = (tex: Texture) => {
+      if (this.destroyed || !this.fxLayer) return;
+      const spr = new Sprite(tex);
+      spr.anchor.set(0.5, 0.5);
+      spr.position.set(startX, startY);
+      const baseScale = 58 / Math.max(1, tex.width, tex.height);
+      spr.scale.set(baseScale);
+      this.fxLayer.addChild(spr);
+
+      let elapsed = 0;
+      const duration = 0.9;
+      const tick = () => {
+        if (this.destroyed || !spr.parent) return;
+        elapsed += 0.016;
+        const p = Math.min(1, elapsed / duration);
+        spr.y = startY - p * 56;
+        spr.scale.set(baseScale * (0.9 + p * 0.35));
+        spr.alpha = 1 - p;
+        if (p < 1) requestAnimationFrame(tick);
+        else spr.destroy();
+      };
+      requestAnimationFrame(tick);
+    };
+
+    const url = getAvatarPartUrl(fxKey);
+    const cached = this.texCache.get(url);
+    if (cached) {
+      spawnSprite(cached);
+    } else {
+      void this.loadTexSafe(url).then((tex) => {
+        if (tex) spawnSprite(tex);
+        else spawnFallback();
+      });
+    }
   }
 
   private redrawHighlight(): void {
@@ -309,6 +424,7 @@ export class GuildSceneRenderer {
     ].forEach((k) => urls.add(getAvatarPartUrl(k)));
 
     EMOTE_IDS.forEach((k) => urls.add(getAvatarPartUrl(k)));
+    ALL_ALLY_SPRITE_IDS.forEach((k) => urls.add(getAllySpriteUrl(k)));
 
     for (const m of roster) {
       const rec = buildMercAppearance({
@@ -323,7 +439,9 @@ export class GuildSceneRenderer {
       });
       for (const layer of layoutAvatar(rec)) urls.add(getAvatarPartUrl(layer.partId));
       if (rec.comicFxId) urls.add(getAvatarPartUrl(rec.comicFxId));
-      if (m.weaponId) urls.add(getWeaponSpriteUrl('weapon_iron_sword'));
+    }
+    for (const w of Object.values(WEAPONS)) {
+      if (w.spriteKey) urls.add(getWeaponSpriteUrl(w.spriteKey));
     }
 
     await Promise.allSettled(Array.from(urls).map((u) => this.loadTexSafe(u)));
@@ -345,10 +463,12 @@ export class GuildSceneRenderer {
     this.actorsLayer.sortableChildren = true;
     this.fxLayer = new Container();
     this.hoverHighlight = new Graphics();
+    this.actorHighlight = new Graphics();
 
     world.addChild(this.roomsLayer);
     world.addChild(this.hoverHighlight);
     world.addChild(this.actorsLayer);
+    world.addChild(this.actorHighlight);
     world.addChild(this.fxLayer);
     app.stage.addChild(world);
 
@@ -559,14 +679,14 @@ export class GuildSceneRenderer {
         c.addChild(pill);
       }
 
+      const isAssignableRoom =
+        room.type === 'lounge' || room.type === 'training' || room.type === 'clinic';
       const titleStr =
         room.type === 'excavation'
           ? '+ 증축 (클릭)'
-          : `${meta.name} Lv.${room.level} (${this.getMercsInRoom(room).length}/${
-              room.type === 'lounge' || room.type === 'training' || room.type === 'clinic'
-                ? FACILITY_CAPACITIES[room.type]
-                : room.capacity
-            })`;
+          : isAssignableRoom
+          ? `${meta.name} Lv.${room.level} (${this.getMercsInRoom(room).length}/${getRoomCapacity(room.type, room.level)})`
+          : `${meta.name} Lv.${room.level}`;
       const lbl = new Text({
         text: titleStr,
         style: new TextStyle({
@@ -589,7 +709,9 @@ export class GuildSceneRenderer {
   }
 
   private getMercsInRoom(room: GuildRoomState): Mercenary[] {
-    const home = this.roster.filter((m) => !m.expeditionId && m.staffRole === null);
+    const home = this.roster.filter(
+      (m) => !m.expeditionId && m.staffRole === null && m.unavailableReason !== 'errand'
+    );
     if (room.type === 'lounge') return home.filter((m) => m.facility === 'lounge');
     if (room.type === 'training') return home.filter((m) => m.facility === 'training');
     if (room.type === 'clinic') return home.filter((m) => m.facility === 'clinic');
@@ -613,7 +735,17 @@ export class GuildSceneRenderer {
 
   private buildActorContainer(
     m: Mercenary
-  ): { root: Container; body: Container; avatar: PixiAvatar; emote: Sprite; signatureFx: string } {
+  ): {
+    root: Container;
+    body: Container;
+    paperSprite?: Sprite;
+    weaponSprite?: Sprite;
+    weaponKey?: string;
+    avatar?: PixiAvatar;
+    baseScale: number;
+    emote: Sprite;
+    signatureFx: string;
+  } {
     const rec = buildMercAppearance({
       id: m.id,
       name: m.name,
@@ -626,13 +758,51 @@ export class GuildSceneRenderer {
     });
 
     const root = new Container();
-    const avatar = buildPixiAvatar(
-      rec,
-      (partId) => this.texCache.get(getAvatarPartUrl(partId)),
-      useAvatarStudioStore.getState().globalAnchors
+    // 발밑 원목 보드게임 스탠드 받침대
+    const standBase = new Graphics();
+    standBase.ellipse(0, 4, 34, 12).fill(0x3b2412).stroke({ color: 0x160d07, width: 2 });
+    standBase.ellipse(0, 0, 31, 10).fill(0xb98544).stroke({ color: 0xfef3c7, width: 1.5, alpha: 0.75 });
+    standBase.roundRect(-18, -1.5, 36, 3, 1.5).fill({ color: 0x160d07, alpha: 0.7 });
+    root.addChild(standBase);
+
+    const allyTex = this.texCache.get(
+      getAllySpriteUrl(resolveAllySpriteId({ id: m.id, raceId: m.raceId, classId: m.classId }))
     );
-    const body = avatar.container;
-    body.scale.set(128 / AVATAR_CANVAS_SIZE);
+
+    let body: Container;
+    let paperSprite: Sprite | undefined;
+    let weaponSprite: Sprite | undefined;
+    let weaponKey: string | undefined;
+    let avatar: PixiAvatar | undefined;
+    let baseScale = 1;
+
+    if (allyTex) {
+      body = new Container();
+      paperSprite = new Sprite(allyTex);
+      paperSprite.anchor.set(0.5, 0.92);
+      paperSprite.scale.set(112 / Math.max(allyTex.width, allyTex.height));
+      body.addChild(paperSprite);
+
+      weaponKey = WEAPONS[m.weaponId]?.spriteKey;
+      const wTex = weaponKey ? this.texCache.get(getWeaponSpriteUrl(weaponKey)) : undefined;
+      if (wTex) {
+        weaponSprite = new Sprite(wTex);
+        weaponSprite.anchor.set(0.28, 0.72);
+        weaponSprite.scale.set(52 / Math.max(wTex.width, wTex.height));
+        weaponSprite.position.set(28, -38);
+        weaponSprite.rotation = -Math.PI / 5;
+        body.addChild(weaponSprite);
+      }
+    } else {
+      avatar = buildPixiAvatar(
+        rec,
+        (partId) => this.texCache.get(getAvatarPartUrl(partId)),
+        useAvatarStudioStore.getState().globalAnchors
+      );
+      body = avatar.container;
+      baseScale = 128 / AVATAR_CANVAS_SIZE;
+      body.scale.set(baseScale);
+    }
 
     const nameTag = new Text({
       text: m.name,
@@ -645,7 +815,7 @@ export class GuildSceneRenderer {
       }),
     });
     nameTag.anchor.set(0.5, 1);
-    nameTag.position.set(0, -124);
+    nameTag.position.set(0, allyTex ? -114 : -124);
 
     root.addChild(body);
     root.addChild(nameTag);
@@ -653,12 +823,24 @@ export class GuildSceneRenderer {
     emote.anchor.set(0.5);
     emote.visible = false;
     root.addChild(emote);
-    return { root, body, avatar, emote, signatureFx: rec.comicFxId ?? 'fx2_speech_bubble' };
+    return {
+      root,
+      body,
+      paperSprite,
+      weaponSprite,
+      weaponKey,
+      avatar,
+      baseScale,
+      emote,
+      signatureFx: rec.comicFxId ?? 'fx2_speech_bubble',
+    };
   }
 
   private syncActors(): void {
     if (!this.actorsLayer) return;
-    const home = this.roster.filter((m) => !m.expeditionId && m.staffRole === null && m.facility !== 'idle');
+    const home = this.roster.filter(
+      (m) => !m.expeditionId && m.staffRole === null && m.facility !== 'idle' && m.unavailableReason !== 'errand'
+    );
     const aliveIds = new Set(home.map((m) => m.id));
 
     for (const [id, actor] of this.actors.entries()) {
@@ -679,6 +861,16 @@ export class GuildSceneRenderer {
           existing.targetRoomId = targetRoomId;
           existing.phase = 'to_door';
         }
+        // 무기를 갈아끼웠다면 길드 본부의 종이 무기도 즉시 교체
+        const nextWKey = WEAPONS[m.weaponId]?.spriteKey;
+        if (existing.weaponSprite && nextWKey && nextWKey !== existing.weaponKey) {
+          const wTex = this.texCache.get(getWeaponSpriteUrl(nextWKey));
+          if (wTex) {
+            existing.weaponSprite.texture = wTex;
+            existing.weaponSprite.scale.set(52 / Math.max(wTex.width, wTex.height));
+            existing.weaponKey = nextWKey;
+          }
+        }
         return;
       }
 
@@ -692,7 +884,13 @@ export class GuildSceneRenderer {
         mercId: m.id,
         root: built.root,
         body: built.body,
+        paperSprite: built.paperSprite,
+        weaponSprite: built.weaponSprite,
+        weaponKey: built.weaponKey,
         avatar: built.avatar,
+        targetFacing: 1,
+        flipScale: 1,
+        baseScale: built.baseScale,
         currentRoomId: targetRoomId,
         targetRoomId,
         x: spawnX,
@@ -718,6 +916,9 @@ export class GuildSceneRenderer {
     if (!this.paused) {
       this.stepActors(dt, now / 1000);
     }
+    if (this.hoveredActorId) {
+      this.redrawActorHighlight();
+    }
 
     this.rafId = requestAnimationFrame(this.loop);
   };
@@ -740,7 +941,7 @@ export class GuildSceneRenderer {
           actor.phase = 'stair_move';
         } else {
           actor.x += Math.sign(dx) * 165 * dt;
-          actor.body.scale.x = Math.sign(dx) * Math.abs(actor.body.scale.x);
+          actor.targetFacing = dx >= 0 ? 1 : -1;
           actor.y = curRect.y + ROOM_H - 36 - Math.abs(Math.sin(t * 11)) * 8;
         }
       } else if (actor.phase === 'stair_move') {
@@ -769,7 +970,7 @@ export class GuildSceneRenderer {
         }
         else {
           actor.x += Math.sign(dx) * 160 * dt;
-          actor.body.scale.x = Math.sign(dx) * Math.abs(actor.body.scale.x);
+          actor.targetFacing = dx >= 0 ? 1 : -1;
           actor.y = dstRect.y + ROOM_H - 36 - Math.abs(Math.sin(t * 11)) * 8;
         }
       } else {
@@ -783,7 +984,12 @@ export class GuildSceneRenderer {
           actor.y = curRect.y + (hasBed ? CLINIC_BED_Y : ROOM_H - 36);
           actor.body.rotation = hasBed ? Math.PI * 0.45 : 0;
         } else if (room.type === 'training') {
-          actor.body.rotation = 0;
+          actor.targetFacing = 1;
+          actor.body.rotation = actor.avatar ? 0 : Math.sin(t * 10) * 0.08;
+          if (actor.weaponSprite) {
+            actor.weaponSprite.visible = true;
+            actor.weaponSprite.rotation = -0.35 + Math.sin(t * 12) * 0.95;
+          }
           const targetX = curRect.x + ROOM_W * (0.2 + 0.17 * this.slotInRoom(room, merc.id));
           actor.x += (targetX - actor.x) * Math.min(1, dt * 4);
           actor.y = curRect.y + ROOM_H - 36 - Math.abs(Math.sin(t * 6)) * 5;
@@ -793,6 +999,10 @@ export class GuildSceneRenderer {
           }
         } else {
           actor.body.rotation = 0;
+          if (actor.weaponSprite) {
+            actor.weaponSprite.visible = true;
+            actor.weaponSprite.rotation = -Math.PI / 5 + Math.sin(t * 5) * 0.06;
+          }
           actor.timer -= dt;
           if (actor.timer <= 0) {
             actor.timer = 1.6 + Math.random() * 2.2;
@@ -801,7 +1011,7 @@ export class GuildSceneRenderer {
           const dx = actor.walkTargetX - actor.x;
           if (Math.abs(dx) > 6) {
             actor.x += Math.sign(dx) * 70 * dt;
-            actor.body.scale.x = Math.sign(dx) * Math.abs(actor.body.scale.x);
+            actor.targetFacing = dx >= 0 ? 1 : -1;
             actor.y = curRect.y + ROOM_H - 36 - Math.abs(Math.sin(t * 9)) * 6;
           } else {
             actor.y = curRect.y + ROOM_H - 36;
@@ -818,8 +1028,29 @@ export class GuildSceneRenderer {
         }
       }
 
+      // 3D 종이 뒤집기(Paper Flip): 방향 전환 시 종이 카드가 팔랑 뒤집히는 연출
+      if (actor.flipScale !== actor.targetFacing) {
+        const step = dt * 13;
+        if (Math.abs(actor.targetFacing - actor.flipScale) <= step) {
+          actor.flipScale = actor.targetFacing;
+        } else {
+          actor.flipScale += Math.sign(actor.targetFacing - actor.flipScale) * step;
+        }
+      }
+      const absFlip = Math.abs(actor.flipScale);
+      const signedFlip = (actor.flipScale >= 0 ? 1 : -1) * Math.max(0.06, absFlip);
+      actor.body.scale.x = signedFlip * actor.baseScale;
+      if (actor.paperSprite) {
+        actor.paperSprite.tint = absFlip < 0.45 ? 0xe9d8b5 : 0xffffff;
+      }
+      if (actor.weaponSprite && room.type === 'clinic') {
+        actor.weaponSprite.visible = false;
+      }
+
       const moving = actor.phase !== 'idle' || Math.abs(actor.walkTargetX - actor.x) > 6;
-      this.poseArms(actor.avatar, room.type === 'clinic' ? 'rest' : room.type === 'training' ? 'punch' : moving ? 'walk' : 'rest', t);
+      if (actor.avatar) {
+        this.poseArms(actor.avatar, room.type === 'clinic' ? 'rest' : room.type === 'training' ? 'punch' : moving ? 'walk' : 'rest', t);
+      }
       actor.root.position.set(actor.x, actor.y);
       actor.root.zIndex = actor.y;
     }
@@ -885,7 +1116,7 @@ export class GuildSceneRenderer {
           self.walkTargetX = self.x;
           self.timer = 2.4;
           self.meetCooldown = 7 + Math.random() * 5;
-          self.body.scale.x = (other.x >= self.x ? 1 : -1) * Math.abs(self.body.scale.x);
+          self.targetFacing = other.x >= self.x ? 1 : -1;
           this.showEmote(self, shared ?? self.signatureFx, 2.2);
         }
       }

@@ -99,16 +99,21 @@ class SheetSpec:
     margin_ratio: float = 0.015  # 1.5% 안쪽 안전 마진
     padding_ratio: float = 0.07  # 7% 여백 유지
     row_bounds: Optional[List[float]] = None  # 균등 행이 아닌 시트의 행 경계(0~1, rows+1개)
+    paper_border: int = 0  # >0 이면 다이컷 종이 인형 테두리(px) 추가
+    align_bottom: bool = False  # True 면 모든 캐릭터 발바닥을 하단 기준선에 맞춤
 
 
 SHEET_SPECS: List[SheetSpec] = [
     SheetSpec(
-        source_file="적군 SD 몸통 파츠.png",
+        source_file="적군 16종 완성형 4×4 시트.png",
         out_subdir="sprites/enemies",
         cols=4,
         rows=4,
         size=256,
-        mode="flood_white",
+        mode="flood_white_holes",
+        padding_ratio=0.09,
+        paper_border=7,
+        align_bottom=True,
         names=[
             "enemy_goblin_infantry", "enemy_goblin_shaman", "enemy_bandit_raider", "enemy_wild_wolf",
             "enemy_orc_warrior", "enemy_orc_berserker", "enemy_swamp_leech", "enemy_undead_skeleton",
@@ -117,14 +122,21 @@ SHEET_SPECS: List[SheetSpec] = [
         ],
     ),
     SheetSpec(
-        source_file="대형 바위 골렘 보스 수정본.png",
-        out_subdir="sprites/enemies",
-        cols=1,
-        rows=1,
+        source_file="아군 길드원 빈손 SD 16종.png",
+        out_subdir="sprites/allies",
+        cols=4,
+        rows=4,
         size=256,
-        mode="flood_white",
-        margin_ratio=0.005,
-        names=["enemy_rock_golem"],
+        mode="flood_white_holes",
+        padding_ratio=0.09,
+        paper_border=7,
+        align_bottom=True,
+        names=[
+            "ally_garend", "ally_silvana", "ally_torgrim", "ally_gromsh",
+            "ally_kaira", "ally_maljara", "ally_lianna", "ally_brunhilda",
+            "ally_valentin", "ally_nira", "ally_zargas", "ally_ulgar",
+            "ally_bruno", "ally_gruma", "ally_harbin", "ally_velis",
+        ],
     ),
     SheetSpec(
         source_file="지형 프롭 시트.png",
@@ -302,6 +314,8 @@ SHEET_SPECS: List[SheetSpec] = [
         rows=4,
         size=128,
         mode="flood_white_holes",
+        padding_ratio=0.10,
+        paper_border=4,
         names=[
             "weapon_iron_sword", "weapon_claymore", "weapon_twin_daggers", "weapon_battle_axe",
             "weapon_paladin_hammer", "weapon_heater_shield", "weapon_hunting_bow", "weapon_crossbow",
@@ -328,6 +342,9 @@ SHEET_SPECS: List[SheetSpec] = [
         rows=4,
         size=256,
         mode="flood_white",
+        padding_ratio=0.09,
+        paper_border=6,
+        align_bottom=True,
         names=[
             "minion_kingdom_squire", "minion_merchant_guard", "minion_forest_ranger", "minion_temple_acolyte",
             "npc_staff_instructor", "npc_staff_healer", "npc_staff_blacksmith", "npc_staff_counselor",
@@ -673,8 +690,13 @@ def apply_mode(img: Image.Image, mode: str) -> Image.Image:
     raise ValueError(f"Unknown mode: {mode}")
 
 
-def trim_and_fit(img: Image.Image, target_size: int, padding_ratio: float = 0.07) -> Image.Image:
-    """타이트 바운딩 박스 추출 후 정사각 캔버스 중앙 정렬 (6~8% 여백 유지) + Lanczos 리사이즈."""
+def trim_and_fit(
+    img: Image.Image,
+    target_size: int,
+    padding_ratio: float = 0.07,
+    align_bottom: bool = False,
+) -> Image.Image:
+    """타이트 바운딩 박스 추출 후 정사각 캔버스 정렬 (6~9% 여백 유지) + Lanczos 리사이즈."""
     arr = np.array(img, dtype=np.uint8)
     alpha = arr[:, :, 3]
     ys, xs = np.where(alpha > 16)
@@ -694,9 +716,71 @@ def trim_and_fit(img: Image.Image, target_size: int, padding_ratio: float = 0.07
 
     canvas = Image.new("RGBA", (target_size, target_size), (0, 0, 0, 0))
     px = (target_size - nw) // 2
-    py = (target_size - nh) // 2
+    pad_px = int(round(target_size * padding_ratio))
+    py = (target_size - pad_px - nh) if align_bottom else (target_size - nh) // 2
     canvas.paste(resized, (px, py), resized)
     return canvas
+
+
+def add_paper_diecut_border(
+    img: Image.Image,
+    border_px: int = 7,
+    edge_px: float = 1.8,
+) -> Image.Image:
+    """
+    페이퍼 스탠디(다이컷 종이 인형) 스타일의 둥근 크림화이트 종이 테두리 + 얇은 종이 절단선을 입힌다.
+    원본 불투명 실루엣(alpha > 140) 기준 유클리드 거리를 계산해 부드러운 안티앨리어싱 곡선을 생성한다.
+    """
+    arr = np.array(img.convert("RGBA"), dtype=np.float32)
+    h, w, _ = arr.shape
+    solid = arr[:, :, 3] > 140.0
+    if not np.any(solid):
+        return img
+
+    outer_r = border_px + edge_px
+    r_int = int(math.ceil(outer_r)) + 1
+    dist = np.full((h, w), float(r_int + 2), dtype=np.float32)
+    dist[solid] = 0.0
+
+    for dy in range(-r_int, r_int + 1):
+        y_src0 = max(0, -dy)
+        y_src1 = min(h, h - dy)
+        y_dst0 = max(0, dy)
+        y_dst1 = min(h, h + dy)
+        for dx in range(-r_int, r_int + 1):
+            d = math.hypot(dx, dy)
+            if d == 0.0 or d > r_int:
+                continue
+            x_src0 = max(0, -dx)
+            x_src1 = min(w, w - dx)
+            x_dst0 = max(0, dx)
+            x_dst1 = min(w, w + dx)
+            sub = solid[y_src0:y_src1, x_src0:x_src1]
+            region = dist[y_dst0:y_dst1, x_dst0:x_dst1]
+            mask = sub & (d < region)
+            if np.any(mask):
+                region[mask] = d
+
+    # 1) 안쪽 크림화이트 종이 여백 (#FFFAEE) + 바깥 얇은 종이 절단선 (#4A3219)
+    paper_rgb = np.array([255.0, 250.0, 238.0], dtype=np.float32)
+    cut_rgb = np.array([74.0, 50.0, 25.0], dtype=np.float32)
+
+    outer_alpha = np.clip((outer_r + 0.5 - dist) / 1.1, 0.0, 1.0)
+    cut_mix = np.clip((dist - (border_px - 0.4)) / 1.0, 0.0, 1.0)
+    bg_rgb = paper_rgb * (1.0 - cut_mix[:, :, None]) + cut_rgb * cut_mix[:, :, None]
+    bg_a = outer_alpha * (1.0 - cut_mix * 0.18)
+
+    # 2) 원본 스프라이트를 종이 테두리 위에 Porter-Duff source-over 합성
+    fg_a = arr[:, :, 3] / 255.0
+    fg_rgb = arr[:, :, :3]
+    out_a = fg_a + bg_a * (1.0 - fg_a)
+    safe_a = np.maximum(out_a, 1e-5)
+    out_rgb = (fg_rgb * fg_a[:, :, None] + bg_rgb * (bg_a * (1.0 - fg_a))[:, :, None]) / safe_a[:, :, None]
+
+    out = np.zeros((h, w, 4), dtype=np.uint8)
+    out[:, :, :3] = np.clip(out_rgb, 0, 255).astype(np.uint8)
+    out[:, :, 3] = np.clip(out_a * 255.0, 0, 255).astype(np.uint8)
+    return Image.fromarray(out, mode="RGBA")
 
 
 def clean_tile_512(src_path: Path, dst_path: Path) -> dict:
@@ -914,7 +998,14 @@ def process_sheet(spec: SheetSpec) -> Tuple[int, int, List[Tuple[str, dict]]]:
     for idx, name in enumerate(spec.names):
         cell = sheet_img.crop(cell_box(spec, sw, sh, idx))
         cell_mode = (spec.cell_modes or {}).get(name, spec.mode)
-        fitted = trim_and_fit(apply_mode(cell, cell_mode), spec.size, spec.padding_ratio)
+        fitted = trim_and_fit(
+            apply_mode(cell, cell_mode),
+            spec.size,
+            spec.padding_ratio,
+            align_bottom=spec.align_bottom,
+        )
+        if spec.paper_border > 0:
+            fitted = add_paper_diecut_border(fitted, border_px=spec.paper_border)
         dst_path = out_dir / f"{name}.png"
         save_png(fitted, dst_path)
         stats = analyze_output(dst_path, cell_mode)
@@ -955,8 +1046,8 @@ def main() -> int:
     # B. 실전 게임 에셋 가공 -> public/assets/
     OUT_ROOT.mkdir(parents=True, exist_ok=True)
     manifest: dict = {
-        "version": "3.1.0",
-        "totalExpected": 311,
+        "version": "4.0.0",
+        "totalExpected": 327,
         "assets": {},
         "categories": {},
         "reservedPhase4": {
@@ -1111,7 +1202,7 @@ def main() -> int:
     print("\n" + "=" * 72)
     print("검증 리포트")
     print("=" * 72)
-    print(f"총 출력 고유 PNG 개수: {len(produced_files)} / 예상 311")
+    print(f"총 출력 고유 PNG 개수: {len(produced_files)} / 예상 327")
     for cat, items in sorted(manifest["categories"].items()):
         print(f"  - {cat:22s}: {len(items):2d}개")
     print(f"빈 이미지 의심(불투명 < 0.5%): {len(empty_issues)}건")
@@ -1122,7 +1213,7 @@ def main() -> int:
         print(f"    ? {item}")
     print(f"manifest.json 저장 완료: {manifest_path}")
 
-    if len(produced_files) != 311 or empty_issues:
+    if len(produced_files) != 327 or empty_issues:
         return 2
     return 0
 

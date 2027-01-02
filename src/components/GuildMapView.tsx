@@ -235,8 +235,9 @@ export function GuildMapView() {
               <span>파견된 원정대가 없습니다. CONTRACTS 탭에서 부대를 파견해 보세요.</span>
               <button
                 type="button"
-                onClick={() => selectContract(contracts[0].id)}
-                className="brass-btn min-h-[40px] rounded-xl px-3.5 text-xs font-black"
+                disabled={contracts.length === 0}
+                onClick={() => contracts[0] && selectContract(contracts[0].id)}
+                className="brass-btn min-h-[40px] rounded-xl px-3.5 text-xs font-black disabled:opacity-40"
               >
                 의뢰 편성 →
               </button>

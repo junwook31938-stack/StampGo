@@ -35,27 +35,27 @@ export const AVATAR_CANVAS_SIZE = 256;
  */
 export const RIG = {
   skullWidth: 100,
-  chinY: -116,
+  chinY: -104,
   torsoX: 2,
-  collarY: -127,
+  collarY: -113,
   /** 눈 중심에서 모자 챙(앞면 아래 끝)까지의 높이 */
   browLift: 17,
-  shoulderNear: { x: -37, y: -103 },
-  shoulderFar: { x: 39, y: -103 },
+  shoulderNear: { x: -33, y: -92 },
+  shoulderFar: { x: 35, y: -92 },
   /** 정지 자세에서 팔을 몸 바깥으로 벌리는 각도(rad) */
-  armSpread: 0.2,
-  tailRoot: { x: -10, y: -40 },
+  armSpread: 0.18,
+  tailRoot: { x: -9, y: -35 },
   faceScale: 0.35,
-  outfitScale: 0.47,
-  bootsScale: 0.35,
-  armScale: 0.36,
+  outfitScale: 0.42,
+  bootsScale: 0.32,
+  armScale: 0.32,
 } as const;
 
 /** 프레임형 아바타(SdAvatar)에서 리그를 256 캔버스에 앉히는 배율과 지면 위치 */
-export const AVATAR_STAGE = { scale: 0.84, footX: 128, footY: 249 } as const;
+export const AVATAR_STAGE = { scale: 0.88, footX: 128, footY: 245 } as const;
 
 /** 작은 초상(목록·원형)에서 얼굴이 보이도록 머리와 어깨만 확대하는 배율과 기준점 (256 프레임 좌표) */
-export const AVATAR_PORTRAIT = { scale: 1.55, originX: 134, originY: 78, shiftY: 14 } as const;
+export const AVATAR_PORTRAIT = { scale: 1.52, originX: 134, originY: 88, shiftY: 11 } as const;
 
 export const SLOT_Z: Record<AvatarSlotKey, number> = {
   back: 0,
@@ -312,19 +312,43 @@ export const ARM_MARKS: Record<string, ArmMarks> = {
 };
 
 /** 옷·바지·신발을 한 장으로 그린 완성형 몸통. 옷과 신발이 이 조합일 때 조각 대신 쓴다.
- * shoulder: 소매가 넓은 옷에서 팔 윗부분이 밖으로 나오지 않게 어깨를 안쪽·아래로 옮기고 그만큼 더 벌린다. */
-export const BODY_SETS: Record<string, { boots: string; setId: string; shoulder?: { dx: number; dy: number; spread: number } }> = {
+ * builtInSleeves: 상체 옷 이미지에 이미 긴 소매/접힌 소매가 그려져 있어 중복 소매 파츠를 끄고 손·팔뚝만 끼워 넣는 방식
+ * shoulder: 소매 안쪽으로 팔 관절을 살짝 들이는 보정값 */
+export const BODY_SETS: Record<
+  string,
+  {
+    boots: string;
+    setId: string;
+    builtInSleeves?: 'full' | 'short';
+    shoulder?: { dx: number; dy: number; spread: number };
+  }
+> = {
   outfit_paladin: { boots: 'boot_paladin_greaves', setId: 'set_paladin' },
   outfit_knight: { boots: 'boot_knight_iron', setId: 'set_knight' },
   outfit_assassin: { boots: 'boot_rogue_stealth', setId: 'set_assassin' },
-  outfit_ranger: { boots: 'boot_rogue_stealth', setId: 'set_ranger' },
-  outfit_wizard: { boots: 'boot_wizard_star', setId: 'set_wizard', shoulder: { dx: 8, dy: 6, spread: 0.16 } },
-  outfit_wizard_patched: { boots: 'boot_wizard_patched', setId: 'set_wizard_patched', shoulder: { dx: 10, dy: 6, spread: 0.2 } },
+  outfit_ranger: { boots: 'boot_rogue_stealth', setId: 'set_ranger', shoulder: { dx: 3, dy: 2, spread: 0.04 } },
+  outfit_wizard: {
+    boots: 'boot_wizard_star',
+    setId: 'set_wizard',
+    builtInSleeves: 'full',
+    shoulder: { dx: 4, dy: 8, spread: 0.14 },
+  },
+  outfit_wizard_patched: {
+    boots: 'boot_wizard_patched',
+    setId: 'set_wizard_patched',
+    builtInSleeves: 'full',
+    shoulder: { dx: 4, dy: 8, spread: 0.14 },
+  },
   outfit_barbarian: { boots: 'boot_barbarian_fur', setId: 'set_barbarian' },
-  outfit_tavern_apron: { boots: 'boot_rogue_stealth', setId: 'set_tavern', shoulder: { dx: 7, dy: 6, spread: 0.12 } },
+  outfit_tavern_apron: {
+    boots: 'boot_rogue_stealth',
+    setId: 'set_tavern',
+    builtInSleeves: 'short',
+    shoulder: { dx: 5, dy: 5, spread: 0.08 },
+  },
 };
-/** 완성형 몸통의 공통 규격 (scripts/unit_bodies.py) */
-export const BODY_SET_MARKS = { cx: 128, soleY: 236, scale: 1 / 1.6 } as const;
+/** 완성형 몸통의 공통 규격 — 메이플스토리급 콤팩트 SD 비율(슬림 상체) */
+export const BODY_SET_MARKS = { cx: 128, soleY: 236, scale: 0.56 } as const;
 
 /** 신발 바닥 y */
 export const BOOT_SOLE_Y: Record<string, number> = {

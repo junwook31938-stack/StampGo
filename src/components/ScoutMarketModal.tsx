@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Lock, Sparkles, UserPlus, X } from 'lucide-react';
 import { CLASSES } from '../data/classes';
+import { computeGuildRoomBuffs } from '../data/guildRooms';
 import { RACES } from '../data/races';
 import { COMBAT_TEMPERAMENTS, LOUNGE_HABITS, QUIRKS } from '../data/traits';
 import { WEAPONS } from '../data/weapons';
@@ -45,9 +46,11 @@ const SHOP_PREVIEW_ITEMS = [
 ];
 
 export function ScoutMarketModal() {
-  const { modal, scoutCandidates, gold, setModal, hireScout } = useGameStore();
+  const { modal, scoutCandidates, gold, roster, guildRooms, setModal, hireScout } = useGameStore();
   const [subTab, setSubTab] = useState<'scout' | 'blackmarket'>('scout');
   const [hiredStampId, setHiredStampId] = useState<string | null>(null);
+  const roomBuffs = computeGuildRoomBuffs(guildRooms);
+  const rosterFull = roster.length >= roomBuffs.maxRosterCap;
 
   useEffect(() => {
     if (modal !== 'scout') return;
@@ -73,6 +76,13 @@ export function ScoutMarketModal() {
           <div className="flex items-center gap-2">
             <UserPlus className="h-5 w-5 text-amber-400" />
             <h2 className="text-base font-black text-amber-100">SCOUT / BLACK MARKET</h2>
+            <span
+              className={`rounded-md px-2 py-0.5 text-xs font-black ${
+                rosterFull ? 'bg-rose-800 text-rose-100' : 'bg-[#140e0b] text-amber-300'
+              }`}
+            >
+              길드 정원 {roster.length} / {roomBuffs.maxRosterCap}
+            </span>
           </div>
           <button
             type="button"
@@ -204,7 +214,7 @@ export function ScoutMarketModal() {
                         )}
                         <button
                           type="button"
-                          disabled={gold < hireCostOf(cand.id)}
+                          disabled={rosterFull || gold < hireCostOf(cand.id)}
                           onClick={() => {
                             setHiredStampId(cand.id);
                             window.setTimeout(() => {
@@ -214,7 +224,9 @@ export function ScoutMarketModal() {
                           }}
                           className="brass-btn min-h-[44px] flex-1 rounded-xl text-xs font-black disabled:opacity-40"
                         >
-                          고용 ({hireCostOf(cand.id)}G · 급여 {wageOf(cand)}G)
+                          {rosterFull
+                            ? '정원 가득 (합숙소 증축/해고 필요)'
+                            : `고용 (${hireCostOf(cand.id)}G · 급여 ${wageOf(cand)}G)`}
                         </button>
                         <button
                           type="button"

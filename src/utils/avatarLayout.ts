@@ -61,10 +61,11 @@ const HALF = AVATAR_CANVAS_SIZE / 2;
 /** 사람 피부가 함께 그려져 있어 종족색 레이어(*_skin.png)를 덧씌우는 파츠 */
 const SKIN_LAYER_PARTS = new Set(['outfit_barbarian', 'set_barbarian']);
 
+/** 메이플스토리형 콤팩트 SD 체형 비율 (두상 대비 슬림한 상체) */
 const TORSO_WIDTH: Record<MercAppearance['bodyId'], number> = {
-  body_standard: 1,
-  body_stocky: 1.1,
-  body_slim: 0.92,
+  body_standard: 0.84,
+  body_stocky: 0.94,
+  body_slim: 0.78,
 };
 
 function headFrame(headId?: string) {
@@ -214,11 +215,18 @@ export function layoutAvatar(recipe: MercAppearance, adjustments?: SlotAdjustmen
     frame: { ...FULL, y0: 122, y1: recipe.bootsId ? 208 : AVATAR_CANVAS_SIZE },
   });
 
+  const builtInSleeves = bodySet?.builtInSleeves;
   const inset = (setId && bodySet.shoulder) || { dx: 0, dy: 0, spread: 0 };
   if (recipe.armsId) {
     const marks = ARM_MARKS[recipe.armsId] ?? ARM_MARKS.arm_base_idle;
-    const ids = marks.needsBase ? ['arm_base_fist', recipe.armsId] : [recipe.armsId];
-    const posed = recipe.armsId === 'arm_base_cheer' || recipe.armsId === 'arm_base_ready';
+    // 로브·앞치마처럼 옷 본체에 이미 소매가 그려진 경우 중복 소매(팔 4개 겹침)를 빼고 맨팔/손만 소매 안쪽에 연결
+    const ids = builtInSleeves
+      ? ['arm_base_fist']
+      : marks.needsBase
+      ? ['arm_base_fist', recipe.armsId]
+      : [recipe.armsId];
+    const posed = !builtInSleeves && (recipe.armsId === 'arm_base_cheer' || recipe.armsId === 'arm_base_ready');
+    const sleeveClipY0 = builtInSleeves === 'full' ? 132 : builtInSleeves === 'short' ? 92 : 0;
     ids.forEach((id, i) => {
       const m = ARM_MARKS[id] ?? ARM_MARKS.arm_base_idle;
       (['far', 'near'] as const).forEach((side) => {
@@ -234,7 +242,10 @@ export function layoutAvatar(recipe: MercAppearance, adjustments?: SlotAdjustmen
             arm: side,
             rotation: posed ? 0 : (side === 'near' ? 1 : -1) * (RIG.armSpread + inset.spread),
             z: SLOT_Z.arms + (side === 'near' ? 0.1 : 0) + i * 0.02,
-            frame: side === 'near' ? { ...FULL, x1: HALF } : { ...FULL, x0: HALF },
+            frame:
+              side === 'near'
+                ? { ...FULL, x1: HALF, y0: sleeveClipY0 }
+                : { ...FULL, x0: HALF, y0: sleeveClipY0 },
             tint: id.startsWith('arm_base_') ? skin : undefined,
           }
         );

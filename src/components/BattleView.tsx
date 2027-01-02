@@ -10,10 +10,12 @@ import {
 } from 'lucide-react';
 import { TERRAINS } from '../data/terrains';
 import { BattleSimulator } from '../engine/BattleSimulator';
-import { buildBattleConfig } from '../engine/battleSetup';
+import { buildBattleConfig, forecastBattleDetailed } from '../engine/battleSetup';
 import { PixiArenaRenderer } from '../engine/PixiArenaRenderer';
 import { computeStaffBuffs } from '../engine/readinessSeal';
+import { groupName } from '../rules/forces';
 import { survivorGold } from '../rules/stage';
+import { useDevModeStore } from '../store/useDevModeStore';
 import { useGameStore } from '../store/useGameStore';
 import type { BattleHudSnapshot } from '../types/battle';
 import type { Expedition, Mercenary } from '../types/game';
@@ -30,6 +32,7 @@ export function BattleView({ expedition }: { expedition: Expedition }) {
     roster,
     relationships,
     staffSlots,
+    guildRooms,
     settleBattle,
   } = useGameStore();
 
@@ -39,13 +42,34 @@ export function BattleView({ expedition }: { expedition: Expedition }) {
       .filter((m): m is Mercenary => Boolean(m));
   }, [expedition.partyIds, roster]);
 
-  const staffBuffs = useMemo(() => computeStaffBuffs(staffSlots, roster), [staffSlots, roster]);
+  const staffBuffs = useMemo(
+    () => computeStaffBuffs(staffSlots, roster, guildRooms),
+    [staffSlots, roster, guildRooms]
+  );
 
-  const [showTestBar, setShowTestBar] = useState(false);
+  const devEnabled = useDevModeStore((s) => s.enabled);
+  const canShowDevTools = TEST_TOOLS || devEnabled;
+
+  const [showTestBar, setShowTestBar] = useState(devEnabled);
   const [speedMult, setSpeedMult] = useState<1 | 2>(1);
   const [runSeed, setRunSeed] = useState(0);
   const [fps, setFps] = useState(60);
   const [hud, setHud] = useState<BattleHudSnapshot | null>(null);
+  const [verifyBusy, setVerifyBusy] = useState(false);
+  const [verifyText, setVerifyText] = useState<string | null>(null);
+  const verifyTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    if (devEnabled) setShowTestBar(true);
+  }, [devEnabled]);
+
+  useEffect(() => {
+    return () => {
+      if (verifyTimerRef.current !== null) {
+        window.clearTimeout(verifyTimerRef.current);
+      }
+    };
+  }, []);
 
   const hostRef = useRef<HTMLDivElement | null>(null);
   const simRef = useRef<BattleSimulator | null>(null);
@@ -132,6 +156,36 @@ export function BattleView({ expedition }: { expedition: Expedition }) {
     sim.chemiGauge = 100;
   };
 
+  const handleRunVerify = () => {
+    if (verifyBusy) return;
+    const total = 100;
+    const chunk = 10;
+    let done = 0;
+    let vWins = 0;
+    let aWins = 0;
+    setVerifyBusy(true);
+    setVerifyText(`검증 중... 0/${total}`);
+
+    const step = () => {
+      const batch = Math.min(chunk, total - done);
+      vWins += forecastBattleDetailed(party, contract, relationships, staffBuffs, batch, false).wins;
+      aWins += forecastBattleDetailed(party, contract, relationships, staffBuffs, batch, true).wins;
+      done += batch;
+      if (done < total) {
+        setVerifyText(`검증 중... ${done}/${total}`);
+        verifyTimerRef.current = window.setTimeout(step, 0);
+        return;
+      }
+      setVerifyText(`보이는 적 ${Math.round((vWins / total) * 100)}% / 실제(?포함) ${Math.round((aWins / total) * 100)}%`);
+      setVerifyBusy(false);
+      verifyTimerRef.current = null;
+    };
+
+    verifyTimerRef.current = window.setTimeout(step, 0);
+  };
+
+  const hiddenGroups = useMemo(() => contract.enemies.filter((g) => g.hidden), [contract.enemies]);
+
   return (
     <div className="safe-shell relative flex h-[100dvh] w-full flex-col overflow-hidden bg-[#16110e]">
       <ChemiCutin event={hud?.activeCutin ?? null} />
@@ -151,7 +205,7 @@ export function BattleView({ expedition }: { expedition: Expedition }) {
           </div>
 
           <div className="flex flex-wrap items-center gap-1.5">
-            {TEST_TOOLS && (
+            {canShowDevTools && (
             <button
               type="button"
               onClick={() => setShowTestBar((v) => !v)}
@@ -193,14 +247,42 @@ export function BattleView({ expedition }: { expedition: Expedition }) {
         </div>
 
         {showTestBar && (
-          <div className="flex flex-wrap items-center justify-end gap-1.5 border-t border-amber-900/40 pt-1.5">
-            <button
-              type="button"
-              onClick={handleForceChemiTest}
-              className="flex min-h-[34px] items-center gap-1 rounded-xl border-2 border-rose-700 bg-rose-950/80 px-2.5 text-xs font-bold text-rose-200"
-            >
-              <Sparkles className="h-3.5 w-3.5" /> 케미
-            </button>
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-amber-900/40 pt-1.5 text-[11px] font-bold text-amber-100">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="rounded bg-[#140e0b] px-2 py-0.5 font-mono text-amber-200">
+                시드: {battleSeed}
+              </span>
+              <span className="rounded bg-[#140e0b] px-2 py-0.5 font-mono text-emerald-300">
+                무기 버프: +{staffBuffs.weaponAtkBonusPct}%
+              </span>
+              {hiddenGroups.length > 0 && (
+                <span className="rounded bg-[#140e0b] px-2 py-0.5 text-purple-300">
+                  숨은 적: {hiddenGroups.map((g) => `${groupName(g, 'enemy')}×${g.count}`).join(', ')}
+                </span>
+              )}
+              {verifyText && (
+                <span className="rounded bg-amber-950 px-2 py-0.5 font-mono text-amber-200">
+                  {verifyText}
+                </span>
+              )}
+            </div>
+            <div className="flex flex-wrap items-center gap-1.5">
+              <button
+                type="button"
+                disabled={verifyBusy}
+                onClick={handleRunVerify}
+                className="flex min-h-[34px] items-center gap-1 rounded-xl border-2 border-amber-600 bg-amber-950/80 px-2.5 text-xs font-bold text-amber-200 disabled:opacity-50"
+              >
+                100회 실측 검증
+              </button>
+              <button
+                type="button"
+                onClick={handleForceChemiTest}
+                className="flex min-h-[34px] items-center gap-1 rounded-xl border-2 border-rose-700 bg-rose-950/80 px-2.5 text-xs font-bold text-rose-200"
+              >
+                <Sparkles className="h-3.5 w-3.5" /> 케미
+              </button>
+            </div>
           </div>
         )}
       </header>
@@ -217,6 +299,64 @@ export function BattleView({ expedition }: { expedition: Expedition }) {
             </div>
           </div>
         </div>
+
+        {hud?.objectiveProgress && !hud.finished && (
+          <div className="pointer-events-none absolute inset-x-0 top-3 z-20 flex justify-center px-3">
+            <div className="parchment-board flex w-full max-w-md flex-col gap-1.5 rounded-2xl border-[2.5px] border-[#8c6b3d] px-4 py-2 text-[#22140a] shadow-lg">
+              {hud.objectiveProgress.kind === 'escort' ? (
+                <>
+                  <div className="flex items-center justify-between gap-2 text-xs font-black">
+                    <span>🐎 상단 마차 호위 · 도착 진행 {Math.round(hud.objectiveProgress.progressPct)}%</span>
+                    <span className="font-mono text-emerald-900">
+                      마차 HP {Math.max(0, Math.ceil(hud.objectiveProgress.hp))}/{Math.ceil(hud.objectiveProgress.maxHp)}
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2">
+                    <div className="h-2.5 overflow-hidden rounded-full border border-[#6b4d2a] bg-stone-900/20">
+                      <div
+                        className="h-full bg-amber-500 transition-all duration-150"
+                        style={{ width: `${Math.min(100, Math.max(0, hud.objectiveProgress.progressPct))}%` }}
+                      />
+                    </div>
+                    <div className="h-2.5 overflow-hidden rounded-full border border-[#6b4d2a] bg-stone-900/20">
+                      <div
+                        className="h-full bg-emerald-600 transition-all duration-150"
+                        style={{
+                          width: `${Math.min(100, Math.max(0, (hud.objectiveProgress.hp / Math.max(1, hud.objectiveProgress.maxHp)) * 100))}%`,
+                        }}
+                      />
+                    </div>
+                  </div>
+                </>
+              ) : (
+                <>
+                  <div className="flex items-center justify-between gap-2 text-xs font-black">
+                    <span>🏰 성문 방어전 · 남은 시간 {Math.max(0, Math.ceil(hud.objectiveProgress.remainingSec))}초</span>
+                    <span className="font-mono text-emerald-900">
+                      성문 내구 {Math.max(0, Math.ceil(hud.objectiveProgress.hp))}/{Math.ceil(hud.objectiveProgress.maxHp)}
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2">
+                    <div className="h-2.5 overflow-hidden rounded-full border border-[#6b4d2a] bg-stone-900/20">
+                      <div
+                        className="h-full bg-sky-500 transition-all duration-150"
+                        style={{ width: `${Math.min(100, Math.max(0, hud.objectiveProgress.progressPct))}%` }}
+                      />
+                    </div>
+                    <div className="h-2.5 overflow-hidden rounded-full border border-[#6b4d2a] bg-stone-900/20">
+                      <div
+                        className="h-full bg-emerald-600 transition-all duration-150"
+                        style={{
+                          width: `${Math.min(100, Math.max(0, (hud.objectiveProgress.hp / Math.max(1, hud.objectiveProgress.maxHp)) * 100))}%`,
+                        }}
+                      />
+                    </div>
+                  </div>
+                </>
+              )}
+            </div>
+          </div>
+        )}
 
         {hud?.announcement && !hud.finished && (
           <div
